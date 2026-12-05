@@ -42,6 +42,13 @@ static void gotoState(int s) {
     needsRedraw = 1;
 }
 
+static void waitFrames(int n) {
+    for (int i = 0; i < n; i++) {
+        swiWaitForVBlank();
+        gfxPresent();
+    }
+}
+
 static void drawSearchBarTop(const char* text, int caret) {
     gfxClear(fbTop, col(C_BGTOP));
     fillRect(fbTop, 0, 0, SCR_W, 40, col(C_WHITE));
@@ -107,6 +114,7 @@ static int waitAssociated(int frames, const char* msg) {
             strcpy(last, buf);
         }
         swiWaitForVBlank();
+        gfxPresent();
         int st = wifiStatus();
         if (st == ASSOCSTATUS_ASSOCIATED) return 1;
         if (st == ASSOCSTATUS_DISCONNECTED) return 0;
@@ -134,7 +142,9 @@ static void screenHome(void) {
              (unsigned long)(ip & 0xff), (unsigned long)((ip >> 8) & 0xff),
              (unsigned long)((ip >> 16) & 0xff), (unsigned long)((ip >> 24) & 0xff));
     drawText(fbBot, 16, 112, buf, col(C_DGRAY));
-    drawTextClip(fbBot, 16, 126, g_gateway, col(C_DGRAY), SCR_W - 32);
+    drawTextClip(fbBot, 16, 126,
+                 g_gateway[0] ? g_gateway : "Mode direct (sans serveur)",
+                 g_gateway[0] ? col(C_DGRAY) : col(C_GREEN), SCR_W - 32);
 
     drawButton(fbBot, 16, 166, 90, 20, "REGLAGES", col(C_WHITE), col(C_BLACK));
 }
@@ -149,12 +159,14 @@ static void screenType(void) {
 
 static void screenSet(void) {
     gfxClear(fbTop, col(C_BGTOP));
-    drawText(fbTop, 8, 8, "Passerelle SearXNG (URL http)", col(C_BLACK));
+    drawText(fbTop, 8, 8, "Recherche directe (par defaut)", col(C_BLACK));
     fillRect(fbTop, 4, 24, SCR_W - 8, 26, col(C_BARBG));
     rectOutline(fbTop, 4, 24, SCR_W - 8, 26, col(C_MGRAY));
-    drawTextClip(fbTop, 10, 33, cfgbuf, col(C_BLACK), SCR_W - 24);
-    drawText(fbTop, 8, 60, "Instance SearXNG directe ou passerelle", col(C_DGRAY));
-    drawText(fbTop, 8, 72, "ds-gateway (voir README). OK = valider.", col(C_DGRAY));
+    drawTextClip(fbTop, 10, 33,
+                 cfgbuf[0] ? cfgbuf : "(direct : aucun serveur)",
+                 cfgbuf[0] ? col(C_BLACK) : col(C_GREEN), SCR_W - 24);
+    drawText(fbTop, 8, 60, "Laisser VIDE = la DS cherche toute seule", col(C_DGRAY));
+    drawText(fbTop, 8, 72, "(option) URL passerelle SearXNG. OK = valider", col(C_DGRAY));
     gfxClear(fbBot, col(C_BGTOP));
     kbDraw(fbBot, shift);
 }
@@ -346,11 +358,11 @@ int main(void) {
     cfgLoad();
 
     drawSplash("Demarrage...");
-    swiWaitForVBlank();
+    waitFrames(2);
 
     if (wifiInit() < 0) {
         drawSplash("Module WiFi indisponible");
-        for (int i = 0; i < 120; i++) swiWaitForVBlank();
+        waitFrames(120);
     }
 
     // 1) wifi enregistres (slots WFC de la console)
@@ -366,6 +378,7 @@ int main(void) {
         int scanShown = 0;
         while (1) {
             swiWaitForVBlank();
+            gfxPresent();
             scanKeys();
             if (keysDown() & KEY_START) { gotoState(S_HOME); break; }
             unsigned count = 0;
@@ -394,6 +407,7 @@ int main(void) {
                     ssid[l] = 0;
                     if (!strcmp(ssid, saved[i].ssid)) {
                         drawSplash("Connexion reseau memorise...");
+                        waitFrames(2);
                         char err[96];
                         if (wifiConnect(&list[j], saved[i].key, err, sizeof(err)) == 0)
                             savedAdd(ssid, saved[i].key);
@@ -408,6 +422,7 @@ int main(void) {
         int listShown = 0;
         while (state == S_WIFI_SCAN && wifiStatus() != ASSOCSTATUS_ASSOCIATED) {
             swiWaitForVBlank();
+            gfxPresent();
             scanKeys();
             if (!listShown) { screenScan(0); listShown = 1; }
             if (keysDown() & KEY_START) break;
@@ -446,6 +461,7 @@ int main(void) {
         int passShown = 0;
         while (state == S_WIFI_PASS) {
             swiWaitForVBlank();
+            gfxPresent();
             scanKeys();
             if (!passShown) { screenPass(); passShown = 1; }
             if (keysDown() & KEY_TOUCH) {
@@ -455,6 +471,7 @@ int main(void) {
                 if (r == 1) screenPass();
                 else if (r == 2) {
                     drawSplash("Connexion au reseau...");
+                    waitFrames(2);
                     unsigned count = 0;
                     WlanBssDesc* list = wifiScanGet(&count);
                     WlanBssDesc* ap = NULL;
@@ -476,10 +493,10 @@ int main(void) {
                             break;
                         }
                         drawSplash(err);
-                        for (int i = 0; i < 120; i++) swiWaitForVBlank();
+                        waitFrames(120);
                     } else {
                         drawSplash("Reseau introuvable");
-                        for (int i = 0; i < 90; i++) swiWaitForVBlank();
+                        waitFrames(90);
                     }
                     gotoState(S_WIFI_SCAN);
                 }
@@ -492,6 +509,7 @@ int main(void) {
 
     while (1) {
         swiWaitForVBlank();
+        gfxPresent();
         scanKeys();
         u32 keys = keysDown();
 
@@ -548,7 +566,8 @@ int main(void) {
                 touchRead(&t);
                 int r = handleKeyboard(cfgbuf, sizeof(cfgbuf), t);
                 if (r == 2) {
-                    if (strncmp(cfgbuf, "http://", 7) &&
+                    if (cfgbuf[0] &&
+                        strncmp(cfgbuf, "http://", 7) &&
                         strncmp(cfgbuf, "https://", 8)) {
                         char tmp[160];
                         snprintf(tmp, sizeof(tmp), "http://%s", cfgbuf);
@@ -565,6 +584,7 @@ int main(void) {
 
         case S_SEARCHING: {
             char err[96];
+            waitFrames(2);                // affiche l'ecran de recherche
             int n = searxSearch(g_gateway, query, g_cat,
                                 results, MAX_RESULTS, err, sizeof(err));
             if (n > 0) { nres = n; page = 0; gotoState(S_RESULTS); }
@@ -577,7 +597,7 @@ int main(void) {
                 fillRect(fbBot, 8, 80, SCR_W - 16, 30, col(C_WHITE));
                 rectOutline(fbBot, 8, 80, SCR_W - 16, 30, col(C_RED));
                 drawTextClip(fbBot, 14, 90, err, col(C_RED), SCR_W - 32);
-                for (int i = 0; i < 150; i++) { swiWaitForVBlank(); scanKeys(); }
+                waitFrames(150);
                 gotoState(S_TYPE);
             }
             break;
@@ -628,6 +648,7 @@ int main(void) {
 
         case S_DETAIL:
             if (!curImgLoaded) {
+                waitFrames(2);            // affiche l'ecran de chargement
                 loadCurImage();
                 curImgLoaded = 1;
                 needsRedraw = 1;

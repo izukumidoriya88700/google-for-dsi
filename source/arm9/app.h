@@ -70,6 +70,7 @@ enum {
 };
 
 void  gfxInit(void);
+void  gfxPresent(void);                     // envoie le rendu en VRAM (vblank)
 u16   col(int id);
 void  gfxClear(u16* fb, u16 c);
 void  fillRect(u16* fb, int x, int y, int w, int h, u16 c);

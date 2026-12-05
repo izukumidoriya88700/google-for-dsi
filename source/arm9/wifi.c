@@ -10,7 +10,9 @@
 // WiFi + persistence (FAT: /google4ds/*.ini)
 // ---------------------------------------------------------------------------
 
-char g_gateway[128] = "http://192.168.1.42:8080";
+// Vide par defaut : recherche DIRECTE depuis la DS (aucun serveur requis).
+// Renseignee, cette URL active une passerelle/instance optionnelle.
+char g_gateway[128] = "";
 
 #define CFG_DIR  "/google4ds"
 #define CFG_FILE "/google4ds/config.ini"

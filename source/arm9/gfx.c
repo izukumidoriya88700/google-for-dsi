@@ -5,8 +5,24 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-u16* fbTop = NULL;
-u16* fbBot = NULL;
+// Double tampon : le rendu se fait en RAM, puis une copie DMA est envoyee en
+// VRAM pendant le blanking (un ecran par frame) -> aucun clignotement.
+static u16 backTop[SCR_W * SCR_H];
+static u16 backBot[SCR_W * SCR_H];
+u16* fbTop = backTop;
+u16* fbBot = backBot;
+
+void gfxPresent(void) {
+    static int phase = 0;
+    if (phase == 0) {
+        DC_FlushRange(backTop, sizeof(backTop));
+        dmaCopyWords(2, backTop, BG_GFX, sizeof(backTop));
+    } else {
+        DC_FlushRange(backBot, sizeof(backBot));
+        dmaCopyWords(2, backBot, BG_GFX_SUB, sizeof(backBot));
+    }
+    phase ^= 1;
+}
 
 unsigned char* stbi_load_from_memory_cb(const unsigned char* buffer, int len,
                                         int* x, int* y);

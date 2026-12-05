@@ -25,18 +25,31 @@ par un **client SearXNG**. Icone : `logo.png` — ecran du haut : `ecran_haut.pn
   - video : miniature, nom, **duree** + QR code.
 - QR codes : lecture avec l'appareil photo du telephone -> ouvre le lien.
 
-## Limites connues (materiel DS)
+## Mode direct : AUCUN serveur requis
 
-- **Pas de HTTPS** : la librairie WiFi homebrew (dswifi) n'a **aucun TLS** —
-  ce n'est pas un choix du projet, c'est la console. Deux options :
-  1. une instance SearXNG jointe **en HTTP pur** (rarissime de nos jours),
-  2. la mini-passerelle fournie **`gateway/ds-gateway.py`** (Python standard,
-     un seul fichier, aucune dependance) a lancer sur n'importe quelle machine
-     deja allumee du foyer (NAS, Raspberry, vieux PC, Termux) :
-     `python3 ds-gateway.py`. SearXNG ne peut de toute facon pas tourner sur
-     la DS elle-meme (il faut Python) ; la DS reste le seul client a l'ecran.
-  L'URL se regle dans l'app : **REGLAGES** (memorisee dans
-  `/google4ds/config.ini`).
+Par defaut, **la DS cherche toute seule avec son WiFi**, rien d'autre :
+
+- elle interroge directement **DuckDuckGo Lite** (moteur de recherche,
+  accessible en HTTP pur, que la DS sait lire) et affiche les resultats ;
+- secours automatique : **wiby.me** (JSON) si DuckDuckGo est injoignable ;
+- rien a installer, rien a regler : connexion WiFi -> recherche -> resultats.
+
+Dans ce mode, l'onglet **Tout** est actif (les onglets Images/Achats/Videos
+viennent de SearXNG, voir passerelle optionnelle ci-dessous).
+
+## Passerelle OPTIONNELLE (pas obligatoire)
+
+La librairie WiFi homebrew de la DS n'a **aucun TLS** : impossible de joindre
+en direct les sites en HTTPS (SearXNG, miniatures...), c'est la console, pas
+l'app. Si tu veux quand meme les onglets Images/Achats/Videos de SearXNG :
+
+1. lance `python3 gateway/ds-gateway.py` (Python standard, un fichier) sur une
+   machine deja allumee du foyer (NAS, Raspberry, vieux PC, Termux) ;
+2. dans l'app : **REGLAGES** -> `http://<ip-de-cette-machine>:8080`
+   (memorise dans `/google4ds/config.ini`).
+
+Champ vide (defaut) = **recherche directe, aucun serveur**.
+
 - Beaucoup d'instances publiques **bloquent l'API JSON** des IP datacenter ;
   depuis une box residentielle, `format=json` passe sur la plupart (ou
   auto-hebergez : `docker run searxng/searxng`).
