@@ -5,23 +5,26 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// Double tampon : le rendu se fait en RAM, puis une copie DMA est envoyee en
-// VRAM pendant le blanking (un ecran par frame) -> aucun clignotement.
-static u16 backTop[SCR_W * SCR_H];
-static u16 backBot[SCR_W * SCR_H];
-u16* fbTop = backTop;
-u16* fbBot = backBot;
+// Double tampon de l'ecran du haut par BASCULE DE BANQUES VRAM (aucune copie,
+// aucun DMA) : le rendu se fait dans la banque cachee (A ou B), puis pendant
+// le blanking on change la base graphique du fond BG3 -> l'image affichee
+// change d'un coup, jamais en cours de balayage : aucun clignotement.
+// L'ecran du bas reste en rendu direct (VRAM C).
+u16* fbTop = NULL;             // banque du haut actuellement rendue (cachee)
+u16* fbBot = NULL;             // rendu direct ecran du bas (VRAM C)
+
+static int topBgId = 0;
+static int topFlip = 0;        // 0 = banque A affichee, 1 = banque B affichee
+static int topNeedsFlip = 0;
+
+void gfxRequestFlip(void) { topNeedsFlip = 1; }
 
 void gfxPresent(void) {
-    static int phase = 0;
-    if (phase == 0) {
-        DC_FlushRange(backTop, sizeof(backTop));
-        dmaCopyWords(2, backTop, BG_GFX, sizeof(backTop));
-    } else {
-        DC_FlushRange(backBot, sizeof(backBot));
-        dmaCopyWords(2, backBot, BG_GFX_SUB, sizeof(backBot));
-    }
-    phase ^= 1;
+    if (!topNeedsFlip) return;
+    topNeedsFlip = 0;
+    topFlip ^= 1;
+    bgSetMapBase(topBgId, topFlip ? 8 : 0);   // 8 * 16 Ko = 0x06020000 = banque B
+    fbTop = topFlip ? (u16*)BG_GFX : (u16*)BG_GFX + 0x10000;
 }
 
 unsigned char* stbi_load_from_memory_cb(const unsigned char* buffer, int len,
@@ -53,10 +56,11 @@ void gfxInit(void) {
     videoSetMode(MODE_5_2D | DISPLAY_BG3_ACTIVE);
     videoSetModeSub(MODE_5_2D | DISPLAY_BG3_ACTIVE);
     vramSetBankA(VRAM_A_MAIN_BG);
+    vramSetBankB(VRAM_B_MAIN_BG);          // banque cachee de l'ecran du haut
     vramSetBankC(VRAM_C_SUB_BG);
-    bgInit(3, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
+    topBgId = bgInit(3, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
     bgInitSub(3, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
-    fbTop = (u16*)BG_GFX;
+    fbTop = (u16*)BG_GFX + 0x10000;   // rendu = banque B (cachee au depart)
     fbBot = (u16*)BG_GFX_SUB;
 
     pal[C_WHITE]  = rgb15(255, 255, 255);
@@ -72,6 +76,13 @@ void gfxInit(void) {
     pal[C_BGBOT]  = rgb15(235, 237, 240);
     pal[C_BARBG]  = pal[C_WHITE];
     pal[C_SEL]    = rgb15(208, 226, 252);
+
+    // pre-remplir les deux banques du haut (evite un flash au premier flip)
+    for (int i = 0; i < SCR_W * SCR_H; i++) {
+        BG_GFX[i] = pal[C_BGTOP];
+        BG_GFX[i + 0x10000] = pal[C_BGTOP];
+        BG_GFX_SUB[i] = pal[C_BGTOP];
+    }
 
     decodeAssets();
 }

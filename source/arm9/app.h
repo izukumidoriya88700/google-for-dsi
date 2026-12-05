@@ -70,7 +70,8 @@ enum {
 };
 
 void  gfxInit(void);
-void  gfxPresent(void);                     // envoie le rendu en VRAM (vblank)
+void  gfxRequestFlip(void);                 // a appeler apres avoir dessine l'ecran du haut
+void  gfxPresent(void);                     // pendant le vblank : bascule si demande
 u16   col(int id);
 void  gfxClear(u16* fb, u16 c);
 void  fillRect(u16* fb, int x, int y, int w, int h, u16 c);

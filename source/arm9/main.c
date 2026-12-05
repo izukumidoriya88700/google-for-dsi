@@ -111,6 +111,7 @@ static int waitAssociated(int frames, const char* msg) {
         snprintf(buf, sizeof(buf), "%s %s", msg, dots[(f / 30) % 4]);
         if (strcmp(buf, last)) {          // redraw seulement si le texte change
             drawSplash(buf);
+            gfxRequestFlip();
             strcpy(last, buf);
         }
         swiWaitForVBlank();
@@ -358,10 +359,12 @@ int main(void) {
     cfgLoad();
 
     drawSplash("Demarrage...");
+    gfxRequestFlip();
     waitFrames(2);
 
     if (wifiInit() < 0) {
         drawSplash("Module WiFi indisponible");
+        gfxRequestFlip();
         waitFrames(120);
     }
 
@@ -383,7 +386,11 @@ int main(void) {
             if (keysDown() & KEY_START) { gotoState(S_HOME); break; }
             unsigned count = 0;
             WlanBssDesc* list = wifiScanGet(&count);
-            if (!scanShown) { screenScan(list == NULL); scanShown = 1; }
+            if (!scanShown) {
+                screenScan(list == NULL);
+                gfxRequestFlip();
+                scanShown = 1;
+            }
             if (list) { scanDone = 1; break; }
             if (keysDown() & KEY_TOUCH) {
                 touchPosition t;
@@ -407,6 +414,7 @@ int main(void) {
                     ssid[l] = 0;
                     if (!strcmp(ssid, saved[i].ssid)) {
                         drawSplash("Connexion reseau memorise...");
+                        gfxRequestFlip();
                         waitFrames(2);
                         char err[96];
                         if (wifiConnect(&list[j], saved[i].key, err, sizeof(err)) == 0)
@@ -424,7 +432,7 @@ int main(void) {
             swiWaitForVBlank();
             gfxPresent();
             scanKeys();
-            if (!listShown) { screenScan(0); listShown = 1; }
+            if (!listShown) { screenScan(0); gfxRequestFlip(); listShown = 1; }
             if (keysDown() & KEY_START) break;
             if (keysDown() & KEY_TOUCH) {
                 touchPosition t;
@@ -432,6 +440,7 @@ int main(void) {
                 if (inRect(t.px, t.py, 160, 166, 90, 20)) {
                     wifiStartScan();
                     screenScan(1);
+                    gfxRequestFlip();
                     listShown = 0;
                     continue;
                 }
@@ -463,14 +472,15 @@ int main(void) {
             swiWaitForVBlank();
             gfxPresent();
             scanKeys();
-            if (!passShown) { screenPass(); passShown = 1; }
+            if (!passShown) { screenPass(); gfxRequestFlip(); passShown = 1; }
             if (keysDown() & KEY_TOUCH) {
                 touchPosition t;
                 touchRead(&t);
                 int r = handleKeyboard(passbuf, sizeof(passbuf), t);
-                if (r == 1) screenPass();
+                if (r == 1) { screenPass(); gfxRequestFlip(); }
                 else if (r == 2) {
                     drawSplash("Connexion au reseau...");
+                    gfxRequestFlip();
                     waitFrames(2);
                     unsigned count = 0;
                     WlanBssDesc* list = wifiScanGet(&count);
@@ -493,9 +503,11 @@ int main(void) {
                             break;
                         }
                         drawSplash(err);
+                        gfxRequestFlip();
                         waitFrames(120);
                     } else {
                         drawSplash("Reseau introuvable");
+                        gfxRequestFlip();
                         waitFrames(90);
                     }
                     gotoState(S_WIFI_SCAN);
@@ -525,12 +537,14 @@ int main(void) {
                 if (curImgLoaded) screenDetail();
                 else {
                     gfxClear(fbTop, col(C_BGTOP));
+                    drawText(fbTop, 60, 90, "Chargement...", col(C_DGRAY));
                     gfxClear(fbBot, col(C_BGTOP));
                     drawText(fbBot, 48, 90, "Chargement de l'image...", col(C_DGRAY));
                 }
                 break;
             default: break;
             }
+            gfxRequestFlip();
             needsRedraw = 0;
         }
 
@@ -597,6 +611,7 @@ int main(void) {
                 fillRect(fbBot, 8, 80, SCR_W - 16, 30, col(C_WHITE));
                 rectOutline(fbBot, 8, 80, SCR_W - 16, 30, col(C_RED));
                 drawTextClip(fbBot, 14, 90, err, col(C_RED), SCR_W - 32);
+                gfxRequestFlip();
                 waitFrames(150);
                 gotoState(S_TYPE);
             }
