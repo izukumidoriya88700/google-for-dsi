@@ -29,17 +29,25 @@ par un **client SearXNG**. Icone : `logo.png` — ecran du haut : `ecran_haut.pn
 
 Par defaut, **la DS cherche toute seule avec son WiFi**, rien d'autre :
 
-- **Tout / Achats / Actus** : **DuckDuckGo Lite** directement (HTTP pur, que
-  la DS sait lire) ; secours automatique **wiby.me** (JSON) ;
-- **Images** : **Wikimedia Commons** (API HTTP, miniatures affichees sur la
-  DS sans aucun serveur) ;
+- **Tout** : **Bing RSS** directement (HTTP pur, que la DS sait lire) ;
+  secours automatique **wiby.me** (JSON) ;
+- **Images** : **page images Bing** (miniatures servies en HTTP, affichees
+  sur la DS sans aucun serveur) ;
+- **Achats** : **page images Bing** (photo du produit + lien marchand) ;
 - **Videos** : **archive.org** (API HTTP, miniatures + duree) ;
+- **Actus** : **Bing RSS news** (vraie URL des articles, sans lien de suivi) ;
 - rien a installer, rien a regler : connexion WiFi -> recherche -> resultats.
 
-Notes honnetes sur le mode direct : "Achats" affiche des resultats web
-(boutiques en ligne) sans prix automatique ; les videos viennent d'
-archive.org (films/domaine public, pas YouTube) ; les images viennent de
-Wikimedia Commons.
+Notes honnetes sur le mode direct : "Achats" n'affiche pas de prix
+automatique (prix possibles seulement via la passerelle) ; les videos
+viennent d'archive.org (films/domaine public, pas YouTube).
+
+Pourquoi Bing ? DuckDuckGo et Wikimedia Commons redirigent maintenant tout
+HTTP vers HTTPS, que la DS ne sait pas faire (pas de TLS). Bing, wiby.me et
+archive.org repondent encore en HTTP pur.
+
+Pendant une recherche, l'ecran affiche l'etape reseau (DNS, connexion,
+telechargement) et **B annule** la recherche.
 
 ## Passerelle OPTIONNELLE (pas obligatoire)
 

@@ -118,6 +118,8 @@ int   jlen(JVal* a);
 const char* jstr(JVal* v, const char* dflt);
 
 // http ----------------------------------------------------------------------
+// affichage de la progression reseau + annulation (B) pendant une requete
+void httpSetUi(void (*progress)(const char* msg), int (*cancelled)(void));
 // GET url (http only). *out must be freed. returns 0 ok, -1 err (msg in errbuf)
 int httpGet(const char* url, char** out, int* outlen, int maxlen,
             char* errbuf, int errlen);

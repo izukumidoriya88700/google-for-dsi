@@ -7,10 +7,16 @@
 // Client de recherche
 //
 // Mode direct (par defaut, aucun serveur) : la DS interroge elle-meme, en
-// HTTP pur (libdswifi n'a pas de TLS) :
-//   Tout / Shopping / Actus -> DuckDuckGo Lite (secours wiby.me JSON)
-//   Images                  -> API Wikimedia Commons (miniatures en HTTP)
-//   Videos                  -> API archive.org (miniatures en HTTP)
+// HTTP pur (libdswifi n'a pas de TLS). Sources encore accessibles SANS
+// chiffrement :
+//   Tout    -> Bing RSS (secours wiby.me JSON)
+//   Images  -> page images Bing (miniatures HTTP ts*.mm.bing.net)
+//   Achats  -> page images Bing (photo + lien marchand ; prix via passerelle)
+//   Videos  -> API archive.org (miniatures en HTTP)
+//   Actus   -> Bing RSS news (vraie URL decodee du lien de suivi)
+//
+// (DuckDuckGo et Wikimedia Commons redirigent tout HTTP vers HTTPS : ils ne
+// sont donc plus joignables directement depuis la DS.)
 //
 // Mode passerelle (optionnel, REGLAGES) :
 //  1) "/ds/search" : le serveur convertit tout (ASCII, tronque, compact) ;
@@ -40,70 +46,6 @@ const char* catParam(int cat) {
 
 static void urlEncode(const char* s, char* out, int outmax);
 static void collapseWs(char* s);
-
-// Images en direct : API Wikimedia Commons (HTTP pur). Miniatures servis par
-// thumb.wikimedia.org, qui accepte aussi le HTTP.
-static int commonsImageSearch(const char* q, Result* out, int max,
-                              char* errbuf, int errlen) {
-    char qe[192];
-    urlEncode(q, qe, sizeof(qe));
-    char url[512];
-    snprintf(url, sizeof(url),
-             "http://commons.wikimedia.org/w/api.php?action=query"
-             "&generator=search&gsrsearch=%s%%20filetype:bitmap&gsrlimit=20"
-             "&gsrnamespace=6&prop=imageinfo&iiprop=url&iiurlwidth=240"
-             "&format=json",
-             qe);
-
-    char* body = NULL;
-    int blen = 0;
-    if (httpGet(url, &body, &blen, 128 * 1024, errbuf, errlen) < 0 || !body)
-        return -1;
-
-    JVal* root = jparse(body);
-    free(body);
-    if (!root) {
-        snprintf(errbuf, errlen, "Images: reponse invalide");
-        return -1;
-    }
-
-    JVal* pages = jget(jget(root, "query"), "pages");
-    int count = 0;
-    for (JVal* ch = pages ? pages->c : NULL; ch && count < max; ch = ch->nx) {
-        if (ch->t != JOBJ) continue;
-        JVal* ii = jidx(jget(ch, "imageinfo"), 0);
-        if (!ii) continue;
-        const char* thumb = jstr(jget(ii, "thumburl"), "");
-        if (!thumb || !*thumb) continue;
-
-        Result* d = &out[count];
-        memset(d, 0, sizeof(Result));
-        strncpy(d->img, thumb, sizeof(d->img) - 1);
-        d->img[sizeof(d->img) - 1] = 0;
-        if (!strncmp(d->img, "https://", 8))
-            memcpy(d->img, "http://", 7);        // la DS ne fait pas de TLS
-        strncpy(d->thumb, d->img, sizeof(d->thumb) - 1);
-        snprintf(d->url, sizeof(d->url), "%s",
-                 jstr(jget(ii, "descriptionurl"), ""));
-        strncpy(d->site, "commons.wikimedia.org", sizeof(d->site) - 1);
-
-        const char* t = jstr(jget(ch, "title"), "");
-        if (t && *t) {
-            if (!strncmp(t, "File:", 5)) t += 5;
-            strncpy(d->title, t, sizeof(d->title) - 1);
-            d->title[sizeof(d->title) - 1] = 0;
-            sanitize(d->title);
-        }
-        d->kind = K_IMAGE;
-        count++;
-    }
-    jfree(root);
-    if (count == 0) {
-        snprintf(errbuf, errlen, "Images: aucun resultat");
-        return -1;
-    }
-    return count;
-}
 
 // Videos en direct : API archive.org (HTTP pur, miniatures incluses).
 static void fmtLen(JVal* v, char* out, int outmax) {
@@ -231,122 +173,282 @@ static void hostFromUrl(const char* url, char* out, int outmax) {
     out[l] = 0;
 }
 
-static int ddgSearch(const char* q, Result* out, int max, int kind,
-                     char* errbuf, int errlen) {
+// ---------------------------------------------------------------------------
+// Bing en HTTP pur
+// ---------------------------------------------------------------------------
+
+// extrait <tag>...</tag> (avec gestion CDATA)
+static int xmlTag(const char* s, const char* tag, char* out, int outmax) {
+    char open[24], close[24];
+    snprintf(open, sizeof(open), "<%s>", tag);
+    snprintf(close, sizeof(close), "</%s>", tag);
+    const char* p = strstr(s, open);
+    if (!p) return -1;
+    p += strlen(open);
+    const char* e;
+    if (!strncmp(p, "<![CDATA[", 9)) {
+        p += 9;
+        e = strstr(p, "]]>");
+        if (!e) return -1;
+    } else {
+        e = strstr(p, close);
+        if (!e) return -1;
+    }
+    int l = (int)(e - p);
+    if (l > outmax - 1) l = outmax - 1;
+    memcpy(out, p, (size_t)l);
+    out[l] = 0;
+    return l;
+}
+
+// valeur "key":"..." dans un bloc JSON HTML-echappe de Bing images
+static int htmlQuoted(const char* s, const char* key, char* out, int outmax) {
+    char pat[48];
+    snprintf(pat, sizeof(pat), "&quot;%s&quot;:&quot;", key);
+    const char* p = strstr(s, pat);
+    if (!p) return -1;
+    p += strlen(pat);
+    int o = 0;
+    while (*p && strncmp(p, "&quot;", 6) && o < outmax - 1) {
+        if (!strncmp(p, "&amp;", 5)) { out[o++] = '&'; p += 5; }
+        else out[o++] = *p++;
+    }
+    out[o] = 0;
+    return 0;
+}
+
+// titre deduit d'une URL : dernier segment du chemin, lisible
+static void slugFromUrl(const char* url, char* out, int outmax) {
+    char clean[256];
+    strncpy(clean, url, sizeof(clean) - 1);
+    clean[sizeof(clean) - 1] = 0;
+    int cl = (int)strlen(clean);
+    while (cl > 0 && (clean[cl - 1] == '/' || clean[cl - 1] == '?')) clean[--cl] = 0;
+    const char* p = strrchr(clean, '/');
+    p = p ? p + 1 : clean;
+    char tmp[128];
+    int l = 0;
+    while (p[l] && p[l] != '?' && p[l] != '#' && l < (int)sizeof(tmp) - 1) {
+        tmp[l] = p[l];
+        l++;
+    }
+    tmp[l] = 0;
+    char* dot = strrchr(tmp, '.');
+    if (dot && dot != tmp && strlen(dot) <= 5) *dot = 0;
+    for (char* c = tmp; *c; c++)
+        if (*c == '-' || *c == '_' || *c == '+') *c = ' ';
+    strncpy(out, tmp, (size_t)(outmax - 1));
+    out[outmax - 1] = 0;
+    sanitize(out);
+    collapseWs(out);
+}
+
+// URL reelle d'un resultat d'actus Bing (lien apiclick : parametre url=)
+static void realNewsUrl(const char* link, char* out, int outmax) {
+    char flat[768];
+    int o = 0;
+    for (const char* p = link; *p && o < (int)sizeof(flat) - 1; ) {
+        if (!strncmp(p, "&amp;", 5)) { flat[o++] = '&'; p += 5; }
+        else flat[o++] = *p++;
+    }
+    flat[o] = 0;
+    const char* u = strstr(flat, "url=");
+    if (!u) {
+        strncpy(out, flat, (size_t)(outmax - 1));
+        out[outmax - 1] = 0;
+        return;
+    }
+    u += 4;
+    const char* amp = strchr(u, '&');
+    urlDecode(u, amp ? (int)(amp - u) : (int)strlen(u), out, outmax);
+}
+
+// Tout : Bing RSS (titres + liens + descriptions)
+static int bingWebSearch(const char* q, Result* out, int max, int kind,
+                         char* errbuf, int errlen) {
     char qe[192];
     urlEncode(q, qe, sizeof(qe));
-    char url[288];
-    snprintf(url, sizeof(url), "http://lite.duckduckgo.com/lite/?q=%s", qe);
+    char url[384];
+    snprintf(url, sizeof(url),
+             "http://www.bing.com/search?q=%s&format=rss&count=20", qe);
 
     char* body = NULL;
     int blen = 0;
-    if (httpGet(url, &body, &blen, 160 * 1024, errbuf, errlen) < 0 || !body)
+    if (httpGet(url, &body, &blen, 256 * 1024, errbuf, errlen) < 0 || !body)
         return -1;
 
-    // reperer toutes les ancres de resultats (bornes pour les extraits)
-    enum { MAXA = 48 };
-    const char* anch[MAXA];
-    int na = 0;
-    const char* p = body;
-    while (na < MAXA && (p = strstr(p, "result-link")) != NULL) {
-        const char* a = p;
-        while (a > body && *a != '<') a--;
-        anch[na++] = a;
-        p += 11;
+    int count = 0;
+    char* it = body;
+    while (count < max && (it = strstr(it, "<item>")) != NULL) {
+        char* end = strstr(it, "</item>");
+        if (!end) break;
+        *end = 0;
+        char tmp[768];
+        Result* d = &out[count];
+        memset(d, 0, sizeof(Result));
+        if (xmlTag(it, "link", tmp, (int)sizeof(tmp) - 1) >= 0) {
+            strncpy(d->url, tmp, sizeof(d->url) - 1);
+            d->url[sizeof(d->url) - 1] = 0;
+        }
+        if (xmlTag(it, "title", tmp, (int)sizeof(tmp) - 1) >= 0) {
+            sanitize(tmp);
+            collapseWs(tmp);
+            strncpy(d->title, tmp, sizeof(d->title) - 1);
+            d->title[sizeof(d->title) - 1] = 0;
+        }
+        if (xmlTag(it, "description", tmp, (int)sizeof(tmp) - 1) >= 0) {
+            sanitize(tmp);
+            collapseWs(tmp);
+            strncpy(d->snippet, tmp, sizeof(d->snippet) - 1);
+            d->snippet[sizeof(d->snippet) - 1] = 0;
+        }
+        *end = '<';
+        it = end + 1;
+        if (!d->url[0]) continue;
+        hostFromUrl(d->url, d->site, (int)sizeof(d->site));
+        if (!d->title[0])
+            strncpy(d->title, d->site, sizeof(d->title) - 1);
+        d->kind = kind;
+        count++;
     }
-    if (na == 0) {
-        free(body);
+    free(body);
+    if (count == 0) {
         snprintf(errbuf, errlen, "Recherche directe: aucun resultat");
         return -1;
     }
+    return count;
+}
+
+// Actus : Bing news RSS, vraie URL decodee
+static int bingNewsSearch(const char* q, Result* out, int max, int kind,
+                          char* errbuf, int errlen) {
+    char qe[192];
+    urlEncode(q, qe, sizeof(qe));
+    char url[512];
+    snprintf(url, sizeof(url),
+             "http://www.bing.com/news/search?q=%s&format=rss&setmkt=fr-FR&setlang=fr",
+             qe);
+
+    char* body = NULL;
+    int blen = 0;
+    if (httpGet(url, &body, &blen, 256 * 1024, errbuf, errlen) < 0 || !body)
+        return -1;
 
     int count = 0;
-    for (int i = 0; i < na && count < max; i++) {
-        const char* a = anch[i];
-        const char* end = (i + 1 < na) ? anch[i + 1] : body + blen;
-
-        const char* h = strstr(a, "href=\"");
-        if (!h || h > end) continue;
-        h += 6;
-        const char* hq = strchr(h, '"');
-        if (!hq || hq > end) continue;
-        char href[512];
-        int hl = (int)(hq - h);
-        if (hl > (int)sizeof(href) - 1) hl = (int)sizeof(href) - 1;
-        memcpy(href, h, (size_t)hl);
-        href[hl] = 0;
-
-        // publicites : lien de tracking DDG
-        if (strstr(href, "/y.js") || strstr(href, "ad_domain=")) continue;
-
-        // vraie URL : parametre uddg= (sinon pas un resultat)
-        char url2[224];
-        const char* u = strstr(href, "uddg=");
-        if (u) {
-            const char* amp = strchr(u + 5, '&');
-            urlDecode(u + 5, amp ? (int)(amp - u - 5) : (int)strlen(u + 5),
-                      url2, (int)sizeof(url2));
-        } else {
-            continue;
+    char* it = body;
+    while (count < max && (it = strstr(it, "<item>")) != NULL) {
+        char* end = strstr(it, "</item>");
+        if (!end) break;
+        *end = 0;
+        char tmp[768], link[768];
+        Result* d = &out[count];
+        memset(d, 0, sizeof(Result));
+        if (xmlTag(it, "link", link, (int)sizeof(link) - 1) >= 0)
+            realNewsUrl(link, d->url, (int)sizeof(d->url));
+        if (xmlTag(it, "title", tmp, (int)sizeof(tmp) - 1) >= 0) {
+            sanitize(tmp);
+            collapseWs(tmp);
+            strncpy(d->title, tmp, sizeof(d->title) - 1);
+            d->title[sizeof(d->title) - 1] = 0;
         }
-        if (!url2[0]) continue;
-        if (strstr(url2, "duckduckgo.com")) continue;
+        if (xmlTag(it, "description", tmp, (int)sizeof(tmp) - 1) >= 0) {
+            sanitize(tmp);
+            collapseWs(tmp);
+            strncpy(d->snippet, tmp, sizeof(d->snippet) - 1);
+            d->snippet[sizeof(d->snippet) - 1] = 0;
+        }
+        *end = '<';
+        it = end + 1;
+        if (!d->url[0] || !strncmp(d->url, "http://www.bing.com", 19)) continue;
+        hostFromUrl(d->url, d->site, (int)sizeof(d->site));
+        if (!d->title[0])
+            strncpy(d->title, d->site, sizeof(d->title) - 1);
+        d->kind = kind;
+        count++;
+    }
+    free(body);
+    if (count == 0) {
+        snprintf(errbuf, errlen, "Actus: aucun resultat");
+        return -1;
+    }
+    return count;
+}
 
-        // dedoublonnage (les ancres d'extraits repetent la meme URL)
+// Images / Achats : page images Bing en HTTP. Chaque vignette a un bloc JSON
+// HTML-echappe : turl (miniature, servee en HTTP), murl (image originale),
+// purl (page d'origine).
+static int bingImageSearch(const char* q, Result* out, int max, int kind,
+                           char* errbuf, int errlen) {
+    char qe[192];
+    urlEncode(q, qe, sizeof(qe));
+    char url[384];
+    snprintf(url, sizeof(url),
+             "http://www.bing.com/images/search?q=%s&format=rsstop", qe);
+
+    char* body = NULL;
+    int blen = 0;
+    if (httpGet(url, &body, &blen, 400 * 1024, errbuf, errlen) < 0 || !body)
+        return -1;
+
+    static const char* TKEY = "&quot;turl&quot;:&quot;";
+    int count = 0;
+    char* p = body;
+    char* bodyEnd = body + blen;
+    while (count < max && (p = strstr(p, TKEY)) != NULL && p < bodyEnd) {
+        p += strlen(TKEY);
+        char* q2 = strstr(p, "&quot;");
+        int tl = q2 ? (int)(q2 - p) : -1;
+        if (tl <= 0 || tl > 255) { p += 6; continue; }
+        char turl[256];
+        memcpy(turl, p, (size_t)tl);
+        turl[tl] = 0;
+        p = q2 + 6;
+
+        char* nxt = strstr(p, TKEY);
+        int wl = nxt ? (int)(nxt - p) : 4000;
+        if (wl > 4000) wl = 4000;
+        char win[4096];
+        if (wl > 0) memcpy(win, p, (size_t)wl);
+        win[wl] = 0;
+        p = nxt ? nxt : bodyEnd;
+
+        char murl[256], purl[256];
+        int hasM = htmlQuoted(win, "murl", murl, (int)sizeof(murl) - 1) == 0;
+        int hasP = htmlQuoted(win, "purl", purl, (int)sizeof(purl) - 1) == 0;
+        if (!hasM && !hasP) continue;
+        if (strncmp(turl, "http", 4)) continue;
+        if (!strncmp(turl, "https://", 8))
+            memcpy(turl, "http://", 7);          // la DS ne fait pas de TLS
+
+        const char* link = (kind == K_SHOPPING)
+            ? (hasP ? purl : murl)
+            : (hasM ? murl : purl);
+
         int dup = 0;
         for (int j = 0; j < count; j++)
-            if (!strcmp(out[j].url, url2)) { dup = 1; break; }
+            if (!strcmp(out[j].url, link)) { dup = 1; break; }
         if (dup) continue;
 
         Result* d = &out[count];
         memset(d, 0, sizeof(Result));
-        strncpy(d->url, url2, sizeof(d->url) - 1);
-        hostFromUrl(d->url, d->site, (int)sizeof(d->site));
-        d->kind = kind;
-
-        // titre : texte de l'ancre
-        const char* cls = strstr(a, "result-link");
-        const char* gt = strchr(cls, '>');
-        if (gt && gt < end) {
-            const char* ea = strstr(gt, "</a>");
-            if (ea && ea < end) {
-                char tmp[256];
-                int tl = (int)(ea - gt - 1);
-                if (tl > (int)sizeof(tmp) - 1) tl = (int)sizeof(tmp) - 1;
-                memcpy(tmp, gt + 1, (size_t)tl);
-                tmp[tl] = 0;
-                sanitize(tmp);
-                collapseWs(tmp);
-                strncpy(d->title, tmp, sizeof(d->title) - 1);
-            }
-        }
+        strncpy(d->url, link, sizeof(d->url) - 1);
+        d->url[sizeof(d->url) - 1] = 0;
+        strncpy(d->thumb, turl, sizeof(d->thumb) - 1);
+        d->thumb[sizeof(d->thumb) - 1] = 0;
+        strncpy(d->img, turl, sizeof(d->img) - 1);
+        d->img[sizeof(d->img) - 1] = 0;
+        hostFromUrl(hasP ? purl : murl, d->site, (int)sizeof(d->site));
+        slugFromUrl(hasP ? purl : murl, d->title, (int)sizeof(d->title));
         if (!d->title[0])
-            strncpy(d->title, "(sans titre)", sizeof(d->title) - 1);
-
-        // extrait : dans la zone jusqu'a l'ancre suivante
-        const char* sn = strstr(a, "result-snippet");
-        if (sn && sn < end) {
-            const char* sgt = strchr(sn, '>');
-            if (sgt && sgt < end) {
-                const char* std = strstr(sgt, "</td>");
-                if (std && std < end) {
-                    char tmp[256];
-                    int sl = (int)(std - sgt - 1);
-                    if (sl > (int)sizeof(tmp) - 1) sl = (int)sizeof(tmp) - 1;
-                    memcpy(tmp, sgt + 1, (size_t)sl);
-                    tmp[sl] = 0;
-                    sanitize(tmp);
-                    collapseWs(tmp);
-                    strncpy(d->snippet, tmp, sizeof(d->snippet) - 1);
-                }
-            }
-        }
+            strncpy(d->title, d->site, sizeof(d->title) - 1);
+        d->kind = kind;
         count++;
     }
-
     free(body);
     if (count == 0) {
-        snprintf(errbuf, errlen, "Recherche directe: aucun resultat");
+        snprintf(errbuf, errlen, kind == K_SHOPPING
+                                     ? "Achats: aucun resultat"
+                                     : "Images: aucun resultat");
         return -1;
     }
     return count;
@@ -499,15 +601,18 @@ int searxSearch(const char* base, const char* q, int cat,
         int kind = K_GENERAL;
         if (cat == CAT_SHOPPING) kind = K_SHOPPING;
         else if (cat == CAT_NEWS) kind = K_NEWS;
-        if (cat == CAT_IMAGES) {
-            return commonsImageSearch(q, out, max, errbuf, errlen);
-        }
-        if (cat == CAT_VIDEOS) {
-            int n = archiveVideoSearch(q, out, max, errbuf, errlen);
+        if (cat == CAT_IMAGES)
+            return bingImageSearch(q, out, max, K_IMAGE, errbuf, errlen);
+        if (cat == CAT_SHOPPING)
+            return bingImageSearch(q, out, max, K_SHOPPING, errbuf, errlen);
+        if (cat == CAT_NEWS) {
+            int n = bingNewsSearch(q, out, max, kind, errbuf, errlen);
             if (n > 0) return n;
-            return ddgSearch(q, out, max, kind, errbuf, errlen);
+            return wibySearch(q, out, max, kind, errbuf, errlen);
         }
-        int n = ddgSearch(q, out, max, kind, errbuf, errlen);
+        if (cat == CAT_VIDEOS)
+            return archiveVideoSearch(q, out, max, errbuf, errlen);
+        int n = bingWebSearch(q, out, max, kind, errbuf, errlen);
         if (n > 0) return n;
         return wibySearch(q, out, max, kind, errbuf, errlen);
     }
@@ -563,7 +668,7 @@ int searxSearch(const char* base, const char* q, int cat,
     if (count <= 0) {
         // 3) dernier recours : recherche directe (aucun serveur)
         if (cat == CAT_GENERAL) {
-            int n = ddgSearch(q, out, max, K_GENERAL, errbuf, errlen);
+            int n = bingWebSearch(q, out, max, K_GENERAL, errbuf, errlen);
             if (n > 0) return n;
             n = wibySearch(q, out, max, K_GENERAL, errbuf, errlen);
             if (n > 0) return n;

@@ -172,15 +172,30 @@ static void screenSet(void) {
     kbDraw(fbBot, shift);
 }
 
-static void screenSearching(void) {
+static void screenSearching(const char* status) {
     drawSearchBarTop(query, 0);
     drawText(fbTop, 10, 50, "Recherche en cours...", col(C_DGRAY));
+    if (status && *status)
+        drawTextClip(fbTop, 10, 66, status, col(C_DGRAY), SCR_W - 20);
     gfxClear(fbBot, col(C_BGTOP));
     drawLogo(fbBot, (SCR_W - 48) / 2, 30, 48);
-    fillRect(fbBot, 20, 100, SCR_W - 40, 22, col(C_WHITE));
-    rectOutline(fbBot, 20, 100, SCR_W - 40, 22, col(C_MGRAY));
-    drawText(fbBot, 28, 106, "Recherche SearXNG", col(C_DGRAY));
+    fillRect(fbBot, 20, 100, SCR_W - 40, 34, col(C_WHITE));
+    rectOutline(fbBot, 20, 100, SCR_W - 40, 34, col(C_MGRAY));
+    drawText(fbBot, 28, 106, "Recherche", col(C_DGRAY));
+    drawText(fbBot, 28, 118, "B = annuler", col(C_DGRAY));
 }
+
+// progression reseau (branchee sur http.c) + annulation par B
+static volatile int searchCancel = 0;
+
+static void searchProgress(const char* msg) {
+    screenSearching(msg);
+    gfxRequestFlip();
+    scanKeys();
+    if (keysDown() & KEY_B) searchCancel = 1;
+}
+
+static int searchCancelled(void) { return searchCancel; }
 
 static void screenResults(void) {
     drawBannerTop();
@@ -531,7 +546,7 @@ int main(void) {
             case S_HOME:      screenHome(); break;
             case S_TYPE:      screenType(); break;
             case S_SET:       screenSet(); break;
-            case S_SEARCHING: screenSearching(); break;
+            case S_SEARCHING: screenSearching(NULL); break;
             case S_RESULTS:   screenResults(); break;
             case S_DETAIL:
                 if (curImgLoaded) screenDetail();
@@ -599,8 +614,12 @@ int main(void) {
         case S_SEARCHING: {
             char err[96];
             waitFrames(2);                // affiche l'ecran de recherche
+            searchCancel = 0;
+            httpSetUi(searchProgress, searchCancelled);
             int n = searxSearch(g_gateway, query, g_cat,
                                 results, MAX_RESULTS, err, sizeof(err));
+            httpSetUi(NULL, NULL);
+            if (searchCancel) { gotoState(S_TYPE); break; }
             if (n > 0) { nres = n; page = 0; gotoState(S_RESULTS); }
             else {
                 snprintf(errMsg, sizeof(errMsg), "%s", err);
