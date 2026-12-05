@@ -84,7 +84,13 @@ def make_icon(path):
     print("wrote", path)
 
 
+import os
+
 if __name__ == "__main__":
-    make_banner("assets/ecran_haut.png")
-    make_logo("assets/logo.png")
-    make_icon("assets/icon.bmp")
+    if not os.path.exists("assets/ecran_haut.png"):
+        make_banner("assets/ecran_haut.png")
+    if not os.path.exists("assets/logo.png"):
+        make_logo("assets/logo.png")
+    if not os.path.exists("assets/icon.bmp"):
+        make_icon("assets/icon.bmp")
+    print("assets prets (fichiers existants conserves)")
