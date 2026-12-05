@@ -1,0 +1,181 @@
+#include "app.h"
+#include <dswifi9.h>
+#include <string.h>
+#include <stdio.h>
+#include <fat.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+
+// ---------------------------------------------------------------------------
+// WiFi + persistence (FAT: /google4ds/*.ini)
+// ---------------------------------------------------------------------------
+
+char g_gateway[128] = "http://192.168.1.42:8080";
+
+#define CFG_DIR  "/google4ds"
+#define CFG_FILE "/google4ds/config.ini"
+#define WIFI_FILE "/google4ds/wifi.ini"
+
+static SavedNet g_saved[8];
+static int g_nsaved = 0;
+
+int wifiInit(void) {
+    return Wifi_InitDefault(false) ? 0 : -1;
+}
+
+int wifiStartAutoConnect(void) {
+    wfcLoadFromNvram();
+    return wfcBeginAutoConnect() ? 0 : -1;
+}
+
+int wifiStartScan(void) {
+    static const WlanBssScanFilter filter = {
+        .channel_mask = UINT32_MAX,
+        .target_bssid = { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff },
+    };
+    return wfcBeginScan(&filter) ? 0 : -1;
+}
+
+WlanBssDesc* wifiScanGet(unsigned* count) {
+    return wfcGetScanBssList(count);
+}
+
+int wifiStatus(void) {
+    return Wifi_AssocStatus();
+}
+
+u32 wifiIP(void) {
+    return Wifi_GetIP();
+}
+
+static WlanBssAuthType authMaskToType(unsigned mask) {
+    return mask ? (WlanBssAuthType)(31 - __builtin_clz(mask)) : WlanBssAuthType_Open;
+}
+
+int wifiConnect(WlanBssDesc* ap, const char* key, char* err, int errlen) {
+    static WlanAuthData auth;   // must live in main RAM, not DTCM stack
+    memset(&auth, 0, sizeof(auth));
+    ap->auth_type = authMaskToType(ap->auth_mask);
+
+    if (ap->auth_type != WlanBssAuthType_Open) {
+        int klen = key ? strlen(key) : 0;
+        if (ap->auth_type < WlanBssAuthType_WPA_PSK_TKIP) {
+            if (klen == WLAN_WEP_40_LEN) ap->auth_type = WlanBssAuthType_WEP_40;
+            else if (klen == WLAN_WEP_104_LEN) ap->auth_type = WlanBssAuthType_WEP_104;
+            else if (klen == WLAN_WEP_128_LEN) ap->auth_type = WlanBssAuthType_WEP_128;
+            else {
+                snprintf(err, errlen, "Cle WEP invalide (10/26/58 car.)");
+                return -1;
+            }
+            memcpy(auth.wep_key, key, klen);
+        } else {
+            if (klen < 8) {
+                snprintf(err, errlen, "Cle WPA trop courte (8+)");
+                return -1;
+            }
+            wfcDeriveWpaKey(&auth, ap->ssid, ap->ssid_len, key, klen);
+        }
+    }
+
+    if (!wfcBeginConnect(ap, &auth)) {
+        snprintf(err, errlen, "wfcBeginConnect a echoue");
+        return -1;
+    }
+
+    int ticks = 0;
+    while (1) {
+        swiWaitForVBlank();
+        int st = Wifi_AssocStatus();
+        if (st == ASSOCSTATUS_ASSOCIATED) return 0;
+        if (st == ASSOCSTATUS_DISCONNECTED && ++ticks > 60) break;
+        if (++ticks > 60 * 20) break;   // ~20 s max
+    }
+    snprintf(err, errlen, "Connexion impossible");
+    return -1;
+}
+
+// ---------------------------------------------------------------------------
+// saved networks + config
+// ---------------------------------------------------------------------------
+static void ensureDir(void) {
+    mkdir(CFG_DIR, 0777);
+}
+
+int savedLoad(SavedNet* out, int max) {
+    if (g_nsaved == 0) {
+        FILE* f = fopen(WIFI_FILE, "r");
+        if (f) {
+            char line[160];
+            while (g_nsaved < 8 && fgets(line, sizeof(line), f)) {
+                line[strcspn(line, "\r\n")] = 0;
+                char* sep1 = strchr(line, '|');
+                if (!sep1) continue;
+                *sep1 = 0;
+                char* sep2 = strchr(sep1 + 1, '|');
+                char* key = sep2 ? sep2 + 1 : (char*)"";
+                if (sep2) *sep2 = 0;
+                SavedNet* s = &g_saved[g_nsaved];
+                strncpy(s->ssid, line, sizeof(s->ssid) - 1);
+                s->ssid[sizeof(s->ssid) - 1] = 0;
+                strncpy(s->key, key, sizeof(s->key) - 1);
+                s->key[sizeof(s->key) - 1] = 0;
+                s->wpa = atoi(sep1 + 1);
+                g_nsaved++;
+            }
+            fclose(f);
+        }
+    }
+    int n = g_nsaved < max ? g_nsaved : max;
+    memcpy(out, g_saved, n * sizeof(SavedNet));
+    return n;
+}
+
+int savedFind(const char* ssid) {
+    for (int i = 0; i < g_nsaved; i++)
+        if (!strcmp(g_saved[i].ssid, ssid)) return i;
+    return -1;
+}
+
+void savedAdd(const char* ssid, const char* key) {
+    ensureDir();
+    int idx = savedFind(ssid);
+    if (idx < 0) {
+        if (g_nsaved >= 8) return;
+        idx = g_nsaved++;
+        memset(&g_saved[idx], 0, sizeof(SavedNet));
+        strncpy(g_saved[idx].ssid, ssid, sizeof(g_saved[idx].ssid) - 1);
+    }
+    strncpy(g_saved[idx].key, key, sizeof(g_saved[idx].key) - 1);
+    g_saved[idx].key[sizeof(g_saved[idx].key) - 1] = 0;
+
+    FILE* f = fopen(WIFI_FILE, "w");
+    if (!f) return;
+    for (int i = 0; i < g_nsaved; i++)
+        fprintf(f, "%s|-1|%s\n", g_saved[i].ssid, g_saved[i].key);
+    fclose(f);
+}
+
+void cfgLoad(void) {
+    fatInitDefault();
+    ensureDir();
+    FILE* f = fopen(CFG_FILE, "r");
+    if (f) {
+        char line[192];
+        while (fgets(line, sizeof(line), f)) {
+            line[strcspn(line, "\r\n")] = 0;
+            if (!strncmp(line, "gateway=", 8)) {
+                strncpy(g_gateway, line + 8, sizeof(g_gateway) - 1);
+                g_gateway[sizeof(g_gateway) - 1] = 0;
+            }
+        }
+        fclose(f);
+    }
+}
+
+void cfgSave(void) {
+    ensureDir();
+    FILE* f = fopen(CFG_FILE, "w");
+    if (!f) return;
+    fprintf(f, "gateway=%s\n", g_gateway);
+    fclose(f);
+}
