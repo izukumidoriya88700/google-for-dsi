@@ -5,6 +5,12 @@
 
 // ---------------------------------------------------------------------------
 // SearXNG JSON API client
+//
+// Deux modes, comme "notpipe" pour la video :
+//  1) passerelle "/ds/search" : le serveur convertit tout (ASCII, tronque,
+//     compact) et la DS ne fait qu'afficher ;
+//  2) repli "/search" : JSON SearXNG brut (instance directe ou passerelle
+//     plus ancienne).
 // ---------------------------------------------------------------------------
 
 static const char* CAT_NAMES[CAT_COUNT] = {
@@ -51,57 +57,48 @@ static void setField(Result* r, char* dst, int dstmax, const char* src) {
     sanitize(dst);
 }
 
-int searxSearch(const char* base, const char* q, int cat,
-                Result* out, int max, char* errbuf, int errlen) {
-    char qe[192];
-    urlEncode(q, qe, sizeof(qe));
+// premiere cle presente (format compact "t" ou complet "title")
+static JVal* pick(JVal* r, const char* a, const char* b) {
+    JVal* v = jget(r, a);
+    return v ? v : jget(r, b);
+}
 
-    char url[768];
-    snprintf(url, sizeof(url),
-             "%s/search?q=%s&categories=%s&format=json&safesearch=1&language=fr",
-             base, qe, catParam(cat));
+static const char* pickStr(JVal* r, const char* a, const char* b) {
+    JVal* v = pick(r, a, b);
+    if (v && v->t == JSTR && v->s) return v->s;
+    return "";
+}
 
-    char* body = NULL;
-    int blen = 0;
-    if (httpGet(url, &body, &blen, 128 * 1024, errbuf, errlen) < 0)
-        return -1;
+static int parseResults(JVal* root, Result* out, int max) {
+    JVal* results = jget(root, "r");
+    if (!results) results = jget(root, "results");
+    if (!results) return -1;
 
-    JVal* root = jparse(body);
-    free(body);
-    if (!root) {
-        snprintf(errbuf, errlen, "JSON invalide");
-        return -1;
-    }
-
-    JVal* results = jget(root, "results");
     int n = jlen(results);
     int count = 0;
     for (int i = 0; i < n && count < max; i++) {
         JVal* r = jidx(results, i);
         if (!r) break;
-        const char* u = jstr(jget(r, "url"), "");
+        const char* u = pickStr(r, "u", "url");
         if (!*u) continue;
 
         Result* d = &out[count];
         memset(d, 0, sizeof(Result));
         setField(d, d->url, sizeof(d->url), u);
-        setField(d, d->title, sizeof(d->title), jstr(jget(r, "title"), "(sans titre)"));
-        setField(d, d->snippet, sizeof(d->snippet), jstr(jget(r, "content"), ""));
-        setField(d, d->img, sizeof(d->img), jstr(jget(r, "img_src"), ""));
-        setField(d, d->thumb, sizeof(d->thumb), jstr(jget(r, "thumbnail_src"), ""));
-        setField(d, d->price, sizeof(d->price), jstr(jget(r, "price"), ""));
-        setField(d, d->length, sizeof(d->length), jstr(jget(r, "length"), ""));
-        setField(d, d->site, sizeof(d->site), jstr(jget(r, "parsed_url.host"), ""));
+        setField(d, d->title, sizeof(d->title), pickStr(r, "t", "title"));
+        setField(d, d->snippet, sizeof(d->snippet), pickStr(r, "s", "content"));
+        setField(d, d->img, sizeof(d->img), pickStr(r, "i", "img_src"));
+        setField(d, d->thumb, sizeof(d->thumb), pickStr(r, "h", "thumbnail_src"));
+        if (!d->thumb[0])
+            setField(d, d->thumb, sizeof(d->thumb), pickStr(r, NULL, "thumbnail"));
+        setField(d, d->price, sizeof(d->price), pickStr(r, "p", "price"));
+        setField(d, d->length, sizeof(d->length), pickStr(r, "l", "length"));
+        setField(d, d->site, sizeof(d->site), pickStr(r, "n", "parsed_url.host"));
 
-        switch (cat) {
-            case CAT_IMAGES:   d->kind = K_IMAGE; break;
-            case CAT_SHOPPING: d->kind = K_SHOPPING; break;
-            case CAT_VIDEOS:   d->kind = K_VIDEO; break;
-            case CAT_NEWS:     d->kind = K_NEWS; break;
-            default:           d->kind = K_GENERAL; break;
-        }
+        if (!d->title[0])
+            strncpy(d->title, "(sans titre)", sizeof(d->title) - 1);
 
-        // site name fallback from url
+        // nom du site en repli, extrait de l'url
         if (!d->site[0]) {
             const char* p = strstr(d->url, "://");
             p = p ? p + 3 : d->url;
@@ -113,11 +110,75 @@ int searxSearch(const char* base, const char* q, int cat,
         }
         count++;
     }
-    jfree(root);
+    return count;
+}
 
-    if (count == 0) {
+int searxSearch(const char* base, const char* q, int cat,
+                Result* out, int max, char* errbuf, int errlen) {
+    char qe[192];
+    urlEncode(q, qe, sizeof(qe));
+    char url[768];
+
+    // 1) mode compact : la passerelle convertit (recommande)
+    snprintf(url, sizeof(url),
+             "%s/ds/search?q=%s&categories=%s&safesearch=1&language=fr",
+             base, qe, catParam(cat));
+
+    char* body = NULL;
+    int blen = 0;
+    if (httpGet(url, &body, &blen, 64 * 1024, errbuf, errlen) == 0 && body) {
+        JVal* root = jparse(body);
+        free(body);
+        if (root) {
+            int count = parseResults(root, out, max);
+            jfree(root);
+            if (count > 0) {
+                for (int i = 0; i < count; i++) {
+                    switch (cat) {
+                        case CAT_IMAGES:   out[i].kind = K_IMAGE; break;
+                        case CAT_SHOPPING: out[i].kind = K_SHOPPING; break;
+                        case CAT_VIDEOS:   out[i].kind = K_VIDEO; break;
+                        case CAT_NEWS:     out[i].kind = K_NEWS; break;
+                        default:           out[i].kind = K_GENERAL; break;
+                    }
+                }
+                return count;
+            }
+        }
+    }
+
+    // 2) repli : JSON SearXNG complet (instance directe HTTP ou passerelle
+    //    sans /ds/search)
+    snprintf(url, sizeof(url),
+             "%s/search?q=%s&categories=%s&format=json&safesearch=1&language=fr",
+             base, qe, catParam(cat));
+
+    body = NULL;
+    blen = 0;
+    if (httpGet(url, &body, &blen, 128 * 1024, errbuf, errlen) < 0)
+        return -1;
+
+    JVal* root = jparse(body);
+    free(body);
+    if (!root) {
+        snprintf(errbuf, errlen, "JSON invalide");
+        return -1;
+    }
+
+    int count = parseResults(root, out, max);
+    jfree(root);
+    if (count <= 0) {
         snprintf(errbuf, errlen, "Aucun resultat");
         return -1;
+    }
+    for (int i = 0; i < count; i++) {
+        switch (cat) {
+            case CAT_IMAGES:   out[i].kind = K_IMAGE; break;
+            case CAT_SHOPPING: out[i].kind = K_SHOPPING; break;
+            case CAT_VIDEOS:   out[i].kind = K_VIDEO; break;
+            case CAT_NEWS:     out[i].kind = K_NEWS; break;
+            default:           out[i].kind = K_GENERAL; break;
+        }
     }
     return count;
 }

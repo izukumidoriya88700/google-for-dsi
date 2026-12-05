@@ -206,7 +206,7 @@ JVal* jparse(const char* buf) {
 }
 
 JVal* jget(JVal* o, const char* key) {
-    if (!o || o->t != JOBJ) return NULL;
+    if (!o || o->t != JOBJ || !key) return NULL;
     for (JVal* c = o->c; c; c = c->nx)
         if (c->k && !strcmp(c->k, key)) return c;
     return NULL;
