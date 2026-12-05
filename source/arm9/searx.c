@@ -183,6 +183,50 @@ int searxSearch(const char* base, const char* q, int cat,
     return count;
 }
 
+// Mode lecture : demande a la passerelle "/ds/page" de recuperer la page et
+// de la convertir (titre + paragraphes ASCII). La DS ne fait qu'afficher.
+int searxFetchPage(const char* base, const char* url, char* title, int tmax,
+                   char paras[][288], int maxparas, char* errbuf, int errlen) {
+    char qe[512];
+    urlEncode(url, qe, sizeof(qe));
+    char target[768];
+    snprintf(target, sizeof(target), "%s/ds/page?url=%s", base, qe);
+
+    char* body = NULL;
+    int blen = 0;
+    if (httpGet(target, &body, &blen, 128 * 1024, errbuf, errlen) < 0 || !body)
+        return -1;
+
+    JVal* root = jparse(body);
+    free(body);
+    if (!root) {
+        snprintf(errbuf, errlen, "Page illisible");
+        return -1;
+    }
+
+    int n = 0;
+    JVal* t = jget(root, "t");
+    if (t && t->t == JSTR && t->s) {
+        strncpy(title, t->s, tmax - 1);
+        title[tmax - 1] = 0;
+        sanitize(title);
+    }
+    JVal* p = jget(root, "p");
+    if (p && p->t == JARR) {
+        int m = jlen(p);
+        for (int i = 0; i < m && n < maxparas; i++) {
+            JVal* it = jidx(p, i);
+            if (!it || it->t != JSTR || !it->s || !it->s[0]) continue;
+            strncpy(paras[n], it->s, 287);
+            paras[n][287] = 0;
+            sanitize(paras[n]);
+            n++;
+        }
+    }
+    jfree(root);
+    return n;
+}
+
 // Fetch an image. Plain http: direct. https: only through gateway /img proxy.
 int searxFetchImage(const char* url, char** out, int* outlen,
                     char* errbuf, int errlen) {

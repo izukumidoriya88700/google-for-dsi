@@ -5,11 +5,14 @@
 
 // ---------------------------------------------------------------------------
 // Google for DS - main state machine & screens
+//
+// Rendu "sur changement" : les ecrans ne sont redessines qu'a l'entree dans un
+// etat ou apres une action (evite le clignotement de l'ecran du haut).
 // ---------------------------------------------------------------------------
 
 enum {
     S_SPLASH, S_WIFI_AUTO, S_WIFI_SCAN, S_WIFI_PASS,
-    S_HOME, S_TYPE, S_SEARCHING, S_RESULTS, S_DETAIL, S_SET,
+    S_HOME, S_TYPE, S_SEARCHING, S_RESULTS, S_DETAIL, S_SET, S_READ,
 };
 
 static char query[MAX_QUERY] = "";
@@ -21,19 +24,36 @@ static int nres = 0;
 static int g_cat = CAT_GENERAL;
 static int page = 0;
 static int state = S_SPLASH;
+static int needsRedraw = 1;
 static int shift = 0;
 static char apName[33];
-static char statusMsg[96] = "";
 static char errMsg[96] = "";
 static unsigned char* curImg = NULL;
 static int curImgW = 0, curImgH = 0;
 static char curImgUrl[224] = "";
 static int curImgLoaded = 0;
 
+// mode lecture (contenu de page converti par la passerelle)
+#define READ_MAX_LINES  900
+#define READ_LINE_LEN   32
+#define READ_LINES_PAGE 18
+#define READ_PARA_LEN   288
+#define READ_MAX_PARAS  40
+static char readTitle[96];
+static char readLines[READ_MAX_LINES][READ_LINE_LEN];
+static int nReadLines = 0;
+static int readPage = 0;
+static int readLoaded = 0;
+
 #define RES_PER_PAGE 6
 #define ROW_H 26
 
 // ---------------------------------------------------------------------------
+static void gotoState(int s) {
+    state = s;
+    needsRedraw = 1;
+}
+
 static void drawSearchBarTop(const char* text, int caret) {
     gfxClear(fbTop, col(C_BGTOP));
     fillRect(fbTop, 0, 0, SCR_W, 40, col(C_WHITE));
@@ -90,11 +110,14 @@ static void drawSplash(const char* msg) {
 
 static int waitAssociated(int frames, const char* msg) {
     static const char* dots[4] = { "", ".", "..", "..." };
-    char buf[96];
+    char buf[96], last[96] = "";
     int f = 0;
     while (f < frames) {
         snprintf(buf, sizeof(buf), "%s %s", msg, dots[(f / 30) % 4]);
-        drawSplash(buf);
+        if (strcmp(buf, last)) {          // redraw seulement si le texte change
+            drawSplash(buf);
+            strcpy(last, buf);
+        }
         swiWaitForVBlank();
         int st = wifiStatus();
         if (st == ASSOCSTATUS_ASSOCIATED) return 1;
@@ -148,17 +171,14 @@ static void screenSet(void) {
     kbDraw(fbBot, shift);
 }
 
-static void screenSearching(int frame) {
-    static const char* dots[4] = { "", ".", "..", "..." };
+static void screenSearching(void) {
     drawSearchBarTop(query, 0);
-    drawText(fbTop, 10, 50, "Recherche en cours", col(C_DGRAY));
-    drawText(fbTop, 10 + textW("Recherche en cours") + 4, 50, dots[frame / 20 % 4], col(C_DGRAY));
+    drawText(fbTop, 10, 50, "Recherche en cours...", col(C_DGRAY));
     gfxClear(fbBot, col(C_BGTOP));
     drawLogo(fbBot, (SCR_W - 48) / 2, 30, 48);
     fillRect(fbBot, 20, 100, SCR_W - 40, 22, col(C_WHITE));
     rectOutline(fbBot, 20, 100, SCR_W - 40, 22, col(C_MGRAY));
-    snprintf(errMsg, sizeof(errMsg), "%s %s", "Recherche SearXNG", dots[frame / 20 % 4]);
-    drawText(fbBot, 28, 106, errMsg, col(C_DGRAY));
+    drawText(fbBot, 28, 106, "Recherche SearXNG", col(C_DGRAY));
 }
 
 static void screenResults(void) {
@@ -268,8 +288,94 @@ static void screenDetail(void) {
         drawText(fbBot, 4, 34, dur, col(C_DGRAY));
     }
     drawWrapped(fbBot, 4, 50, SCR_W - 12, cur.snippet, col(C_BLACK));
-    drawTextClip(fbBot, 4, SCR_H - 26, cur.url, col(C_DGRAY), SCR_W - 12);
+    drawTextClip(fbBot, 4, SCR_H - 46, cur.url, col(C_DGRAY), SCR_W - 12);
+    drawButton(fbBot, 6, SCR_H - 22, 78, 20, "LIRE", col(C_WHITE), col(C_BLACK));
     drawButton(fbBot, SCR_W - 90, SCR_H - 22, 86, 20, "RETOUR", col(C_WHITE), col(C_BLACK));
+}
+
+// ---------------------------------------------------------------------------
+// mode lecture : la passerelle convertit la page, la DS affiche le texte
+// ---------------------------------------------------------------------------
+static void wrapPara(const char* p) {
+    char line[READ_LINE_LEN];
+    int ll = 0;
+    while (*p && nReadLines < READ_MAX_LINES) {
+        while (*p == ' ') p++;
+        if (!*p) break;
+        char word[READ_LINE_LEN];
+        int wl = 0;
+        while (*p && *p != ' ' && wl < READ_LINE_LEN - 2) word[wl++] = *p++;
+        word[wl] = 0;
+        if (ll + wl + (ll ? 1 : 0) > READ_LINE_LEN - 2) {
+            line[ll] = 0;
+            memcpy(readLines[nReadLines++], line, (size_t)ll + 1);
+            ll = 0;
+            if (!wl) continue;
+        }
+        if (ll) line[ll++] = ' ';
+        memcpy(line + ll, word, (size_t)wl + 1);
+        ll += wl;
+    }
+    if (ll > 0 && nReadLines < READ_MAX_LINES) {
+        line[ll] = 0;
+        memcpy(readLines[nReadLines++], line, (size_t)ll + 1);
+    }
+    if (nReadLines < READ_MAX_LINES)          // ligne vide = fin de paragraphe
+        readLines[nReadLines++][0] = 0;
+}
+
+static void buildReadLines(const char paras[][READ_PARA_LEN], int np) {
+    nReadLines = 0;
+    readPage = 0;
+    for (int i = 0; i < np; i++) wrapPara(paras[i]);
+}
+
+static void loadReadPage(void) {
+    readTitle[0] = 0;
+    nReadLines = 0;
+    readPage = 0;
+
+    drawBannerTop();
+    gfxClear(fbTop, col(C_BGTOP));
+    drawText(fbTop, 52, 90, "Chargement de la page...", col(C_DGRAY));
+    gfxClear(fbBot, col(C_BGTOP));
+    drawLogo(fbBot, (SCR_W - 48) / 2, 40, 48);
+    drawText(fbBot, 52, 100, "Conversion serveur...", col(C_DGRAY));
+
+    static char paras[READ_MAX_PARAS][READ_PARA_LEN];
+    int np = searxFetchPage(g_gateway, cur.url, readTitle, sizeof(readTitle),
+                            paras, READ_MAX_PARAS, errMsg, sizeof(errMsg));
+    if (np < 0) np = 0;
+    buildReadLines(paras, np);
+}
+
+static void screenRead(void) {
+    // haut : le contenu de la page
+    gfxClear(fbTop, col(C_WHITE));
+    fillRect(fbTop, 0, 0, SCR_W, 14, col(C_SEL));
+    drawTextClip(fbTop, 4, 3, readTitle[0] ? readTitle : cur.title,
+                 col(C_BLACK), SCR_W - 8);
+    fillRect(fbTop, 0, 14, SCR_W, 1, col(C_MGRAY));
+    int start = readPage * READ_LINES_PAGE;
+    for (int i = 0; i < READ_LINES_PAGE; i++) {
+        int li = start + i;
+        if (li >= nReadLines) break;
+        if (readLines[li][0])
+            drawText(fbTop, 4, 20 + i * 9, readLines[li], col(C_BLACK));
+    }
+    if (!nReadLines)
+        drawText(fbTop, 8, 40, errMsg[0] ? errMsg : "Page vide.", col(C_RED));
+
+    // bas : navigation
+    gfxClear(fbBot, col(C_BGTOP));
+    int total = (nReadLines + READ_LINES_PAGE - 1) / READ_LINES_PAGE;
+    if (total < 1) total = 1;
+    char pg[32];
+    snprintf(pg, sizeof(pg), "Page %d/%d", readPage + 1, total);
+    drawText(fbBot, (SCR_W - textW(pg)) / 2, 130, pg, col(C_DGRAY));
+    drawButton(fbBot, 8, 160, 60, 24, "<", col(C_WHITE), col(C_BLACK));
+    drawButton(fbBot, 98, 160, 60, 24, "RETOUR", col(C_WHITE), col(C_BLACK));
+    drawButton(fbBot, 188, 160, 60, 24, ">", col(C_WHITE), col(C_BLACK));
 }
 
 // ---------------------------------------------------------------------------
@@ -346,27 +452,28 @@ int main(void) {
     }
 
     // 1) wifi enregistres (slots WFC de la console)
-    state = S_WIFI_AUTO;
+    gotoState(S_WIFI_AUTO);
     if (wifiStartAutoConnect() == 0)
         waitAssociated(60 * 12, "Connexion WiFi enregistree...");
 
     // 2) sinon : reseaux autour
     if (wifiStatus() != ASSOCSTATUS_ASSOCIATED) {
-        state = S_WIFI_SCAN;
+        gotoState(S_WIFI_SCAN);
         int scanDone = 0;
         wifiStartScan();
+        int scanShown = 0;
         while (1) {
             swiWaitForVBlank();
             scanKeys();
-            if (keysDown() & KEY_START) { state = S_HOME; break; }
+            if (keysDown() & KEY_START) { gotoState(S_HOME); break; }
             unsigned count = 0;
             WlanBssDesc* list = wifiScanGet(&count);
-            screenScan(list == NULL);
+            if (!scanShown) { screenScan(list == NULL); scanShown = 1; }
             if (list) { scanDone = 1; break; }
             if (keysDown() & KEY_TOUCH) {
                 touchPosition t;
                 touchRead(&t);
-                if (inRect(t.px, t.py, 160, 166, 90, 20)) { state = S_HOME; break; }
+                if (inRect(t.px, t.py, 160, 166, 90, 20)) { gotoState(S_HOME); break; }
             }
         }
 
@@ -396,10 +503,11 @@ int main(void) {
 
         // sinon: liste a choisir
         int selIdx = -1;
+        int listShown = 0;
         while (state == S_WIFI_SCAN && wifiStatus() != ASSOCSTATUS_ASSOCIATED) {
             swiWaitForVBlank();
             scanKeys();
-            screenScan(0);
+            if (!listShown) { screenScan(0); listShown = 1; }
             if (keysDown() & KEY_START) break;
             if (keysDown() & KEY_TOUCH) {
                 touchPosition t;
@@ -407,6 +515,7 @@ int main(void) {
                 if (inRect(t.px, t.py, 160, 166, 90, 20)) {
                     wifiStartScan();
                     screenScan(1);
+                    listShown = 0;
                     continue;
                 }
                 unsigned count = 0;
@@ -426,21 +535,23 @@ int main(void) {
                         memcpy(apName, l2[selIdx].ssid, len);
                         apName[len] = 0;
                         passbuf[0] = 0;
-                        state = S_WIFI_PASS;
+                        gotoState(S_WIFI_PASS);
                     }
                 }
             }
         }
 
+        int passShown = 0;
         while (state == S_WIFI_PASS) {
             swiWaitForVBlank();
             scanKeys();
-            screenPass();
+            if (!passShown) { screenPass(); passShown = 1; }
             if (keysDown() & KEY_TOUCH) {
                 touchPosition t;
                 touchRead(&t);
                 int r = handleKeyboard(passbuf, sizeof(passbuf), t);
-                if (r == 2) {
+                if (r == 1) screenPass();
+                else if (r == 2) {
                     drawSplash("Connexion au reseau...");
                     unsigned count = 0;
                     WlanBssDesc* list = wifiScanGet(&count);
@@ -459,7 +570,7 @@ int main(void) {
                         char err[96];
                         if (wifiConnect(ap, passbuf, err, sizeof(err)) == 0) {
                             savedAdd(apName, passbuf);
-                            state = S_HOME;
+                            gotoState(S_HOME);
                             break;
                         }
                         drawSplash(err);
@@ -468,50 +579,71 @@ int main(void) {
                         drawSplash("Reseau introuvable");
                         for (int i = 0; i < 90; i++) swiWaitForVBlank();
                     }
-                    state = S_WIFI_SCAN;
+                    gotoState(S_WIFI_SCAN);
                 }
             }
         }
     }
 
     if (wifiStatus() != ASSOCSTATUS_ASSOCIATED && state != S_HOME)
-        state = S_HOME;
+        gotoState(S_HOME);
 
-    int frame = 0;
     while (1) {
         swiWaitForVBlank();
         scanKeys();
         u32 keys = keysDown();
-        frame++;
+
+        // rendu : une seule fois par etat / changement
+        if (needsRedraw) {
+            switch (state) {
+            case S_HOME:      screenHome(); break;
+            case S_TYPE:      screenType(); break;
+            case S_SET:       screenSet(); break;
+            case S_SEARCHING: screenSearching(); break;
+            case S_RESULTS:   screenResults(); break;
+            case S_DETAIL:
+                if (curImgLoaded) screenDetail();
+                else {
+                    gfxClear(fbTop, col(C_BGTOP));
+                    gfxClear(fbBot, col(C_BGTOP));
+                    drawText(fbBot, 48, 90, "Chargement de l'image...", col(C_DGRAY));
+                }
+                break;
+            case S_READ:
+                if (readLoaded) screenRead();
+                break;
+            default: break;
+            }
+            needsRedraw = 0;
+        }
 
         switch (state) {
         case S_HOME:
-            if (frame == 1 || (keys & (KEY_TOUCH | KEY_B))) screenHome();
             if (keys & KEY_TOUCH) {
                 touchPosition t;
                 touchRead(&t);
-                if (inRect(t.px, t.py, 16, 70, 224, 28)) { state = S_TYPE; shift = 0; }
+                if (inRect(t.px, t.py, 16, 70, 224, 28)) { shift = 0; gotoState(S_TYPE); }
                 else if (inRect(t.px, t.py, 16, 166, 90, 20)) {
                     strncpy(cfgbuf, g_gateway, sizeof(cfgbuf) - 1);
                     cfgbuf[sizeof(cfgbuf) - 1] = 0;
-                    state = S_SET; shift = 0;
+                    shift = 0;
+                    gotoState(S_SET);
                 }
             }
             break;
 
         case S_TYPE:
-            screenType();
             if (keys & KEY_TOUCH) {
                 touchPosition t;
                 touchRead(&t);
                 int r = handleKeyboard(query, sizeof(query), t);
-                if (r == 2 && query[0]) state = S_SEARCHING;
+                if (r == 2 && query[0]) gotoState(S_SEARCHING);
+                else if (r) needsRedraw = 1;
             }
-            if (keys & KEY_B) state = S_HOME;
+            if (keys & KEY_B) gotoState(S_HOME);
             break;
 
         case S_SET:
-            screenSet();
             if (keys & KEY_TOUCH) {
                 touchPosition t;
                 touchRead(&t);
@@ -526,35 +658,34 @@ int main(void) {
                     strncpy(g_gateway, cfgbuf, sizeof(g_gateway) - 1);
                     g_gateway[sizeof(g_gateway) - 1] = 0;
                     cfgSave();
-                    state = S_HOME;
-                }
+                    gotoState(S_HOME);
+                } else if (r) needsRedraw = 1;
             }
-            if (keys & KEY_B) state = S_HOME;
+            if (keys & KEY_B) gotoState(S_HOME);
             break;
 
         case S_SEARCHING: {
-            int f0 = frame;
-            screenSearching(f0);
             char err[96];
             int n = searxSearch(g_gateway, query, g_cat,
                                 results, MAX_RESULTS, err, sizeof(err));
-            if (n > 0) { nres = n; page = 0; state = S_RESULTS; }
+            if (n > 0) { nres = n; page = 0; gotoState(S_RESULTS); }
             else {
                 snprintf(errMsg, sizeof(errMsg), "%s", err);
+                gfxClear(fbTop, col(C_BGTOP));
+                drawText(fbTop, 8, 8, "Erreur de recherche :", col(C_RED));
+                drawWrapped(fbTop, 8, 24, SCR_W - 16, err, col(C_DGRAY));
                 gfxClear(fbBot, col(C_BGTOP));
                 fillRect(fbBot, 8, 80, SCR_W - 16, 30, col(C_WHITE));
                 rectOutline(fbBot, 8, 80, SCR_W - 16, 30, col(C_RED));
                 drawTextClip(fbBot, 14, 90, err, col(C_RED), SCR_W - 32);
                 for (int i = 0; i < 150; i++) { swiWaitForVBlank(); scanKeys(); }
-                state = S_TYPE;
+                gotoState(S_TYPE);
             }
-            (void)f0;
             break;
         }
 
-        case S_RESULTS: {
-            screenResults();
-            if (keys & KEY_B) { state = S_HOME; break; }
+        case S_RESULTS:
+            if (keys & KEY_B) { gotoState(S_HOME); break; }
             if (keys & KEY_TOUCH) {
                 touchPosition t;
                 touchRead(&t);
@@ -562,17 +693,19 @@ int main(void) {
                 for (int i = 0; i < CAT_COUNT && !handled; i++) {
                     if (inRect(t.px, t.py, 2 + i * 51, 2, 49, 18) && i != g_cat) {
                         g_cat = i;
-                        state = S_SEARCHING;
+                        gotoState(S_SEARCHING);
                         handled = 1;
                     }
                 }
                 if (!handled && inRect(t.px, t.py, 4, 170, 46, 18) && page > 0) {
                     page--;
+                    needsRedraw = 1;
                     handled = 1;
                 }
                 if (!handled && inRect(t.px, t.py, SCR_W - 50, 170, 46, 18) &&
                     (page + 1) * RES_PER_PAGE < nres) {
                     page++;
+                    needsRedraw = 1;
                     handled = 1;
                 }
                 if (!handled) {
@@ -584,7 +717,8 @@ int main(void) {
                         if (inRect(t.px, t.py, 2, y, SCR_W - 4, ROW_H)) {
                             cur = results[ri];
                             freeCurImg();
-                            state = S_DETAIL;
+                            curImgLoaded = 0;
+                            gotoState(S_DETAIL);
                             handled = 1;
                             break;
                         }
@@ -592,34 +726,58 @@ int main(void) {
                 }
             }
             break;
-        }
 
-        case S_DETAIL: {
-            // load image once (blocking, with a spinner screen first)
-            if (!curImg && !curImgLoaded) {
-                screenDetail();
-                gfxClear(fbBot, col(C_BGTOP));
-                drawText(fbBot, 60, 90, "Chargement de l'image...", col(C_DGRAY));
+        case S_DETAIL:
+            if (!curImgLoaded) {
                 loadCurImage();
                 curImgLoaded = 1;
+                needsRedraw = 1;
+                break;
             }
-            screenDetail();
             if (keys & (KEY_B | KEY_TOUCH)) {
                 touchPosition t;
                 touchRead(&t);
                 int back = (keys & KEY_B) ||
                            inRect(t.px, t.py, SCR_W - 90, SCR_H - 22, 86, 20);
+                int lire = inRect(t.px, t.py, 6, SCR_H - 22, 78, 20);
                 if (back) {
                     freeCurImg();
                     curImgLoaded = 0;
-                    state = S_RESULTS;
+                    gotoState(S_RESULTS);
+                } else if (lire) {
+                    readLoaded = 0;
+                    gotoState(S_READ);
                 }
             }
             break;
-        }
+
+        case S_READ:
+            if (!readLoaded) {
+                loadReadPage();
+                readLoaded = 1;
+                needsRedraw = 1;
+                break;
+            }
+            if (keys & KEY_B) { gotoState(S_DETAIL); break; }
+            if (keys & KEY_TOUCH) {
+                touchPosition t;
+                touchRead(&t);
+                int total = (nReadLines + READ_LINES_PAGE - 1) / READ_LINES_PAGE;
+                if (inRect(t.px, t.py, 8, 160, 60, 24) && readPage > 0) {
+                    readPage--;
+                    needsRedraw = 1;
+                } else if (inRect(t.px, t.py, 188, 160, 60, 24) &&
+                           readPage + 1 < total) {
+                    readPage++;
+                    needsRedraw = 1;
+                } else if (inRect(t.px, t.py, 98, 160, 60, 24)) {
+                    gotoState(S_DETAIL);
+                }
+            }
+            break;
 
         default:
-            state = S_HOME;
+            gotoState(S_HOME);
             break;
         }
     }

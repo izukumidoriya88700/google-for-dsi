@@ -22,6 +22,12 @@ par un **client SearXNG**. Icone : `logo.png` — ecran du haut : `ecran_haut.pn
   - image : l'image redimensionnee pour la DS + QR code du lien de l'image ;
   - shopping : image du produit, nom, **prix** + QR code ;
   - video : miniature, nom, **duree** + QR code.
+- **Mode lecture** : bouton **LIRE** dans le detail -> la page du resultat est
+  recuperee et **convertie par la passerelle** (`/ds/page` : titre +
+  paragraphes, ASCII pur, sans menus/publicites), puis **le contenu s'affiche
+  sur l'ecran du haut**, pagine (boutons `<` / `>` en bas, RETOUR ou B pour
+  revenir). C'est le principe "notpipe" : le serveur convertit, la DS lit et
+  affiche.
 - QR codes : lecture avec l'appareil photo du telephone -> ouvre le lien.
 
 ## Limites connues (materiel DS)
@@ -30,10 +36,10 @@ par un **client SearXNG**. Icone : `logo.png` — ecran du haut : `ecran_haut.pn
   ce n'est pas un choix du projet, c'est la console. Deux options :
   1. une instance SearXNG jointe **en HTTP pur** (rarissime de nos jours),
   2. la mini-passerelle fournie **`gateway/ds-gateway.py`** (Python standard,
-     ~150 lignes) a lancer sur n'importe quelle machine deja allumee du foyer
-     (NAS, Raspberry, vieux PC, Termux) — `python3 ds-gateway.py`. SearXNG ne
-     peut de toute facon pas tourner sur la DS elle-meme (il faut Python) ;
-     la DS reste le seul client a l'ecran.
+     un seul fichier, aucune dependance) a lancer sur n'importe quelle machine
+     deja allumee du foyer (NAS, Raspberry, vieux PC, Termux) :
+     `python3 ds-gateway.py`. SearXNG ne peut de toute facon pas tourner sur
+     la DS elle-meme (il faut Python) ; la DS reste le seul client a l'ecran.
   L'URL se regle dans l'app : **REGLAGES** (memorisee dans
   `/google4ds/config.ini`).
 - Beaucoup d'instances publiques **bloquent l'API JSON** des IP datacenter ;

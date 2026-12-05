@@ -10,6 +10,8 @@ expose du HTTP simple sur votre reseau local et relaye :
   /ds/search?q=...&categories=...            ->  JSON converti "pour DS"
                                                  (ASCII pur, champs tronques,
                                                  ~10x plus leger)
+  /ds/page?url=<url>                         ->  contenu d'une page converti
+                                                 (titre + paragraphes ASCII)
   /img?url=<https url>                       ->  proxy d'images (miniatures)
 
 Lancement (n'importe quelle machine allumee du foyer : NAS, Raspberry Pi,
@@ -29,6 +31,7 @@ import re
 import sys
 import urllib.parse
 import urllib.request
+from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 SEARX_INSTANCE = os.environ.get(
@@ -38,6 +41,98 @@ PORT = int(os.environ.get("PORT", "8080"))
 UA = "Mozilla/5.0 (GoogleForDS gateway)"
 
 MAX_BYTES = 1_500_000
+
+BLOCK_TAGS = {
+    "p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote",
+    "pre", "figcaption", "dd", "dt", "caption",
+}
+SKIP_TAGS = {
+    "script", "style", "noscript", "template", "svg", "iframe", "form",
+    "button", "select", "option", "label", "nav", "footer", "aside",
+    "dialog", "figure", "sup", "nav",
+}
+
+
+class PageReader(HTMLParser):
+    """Extrait le texte lisible d'une page : titre + paragraphes de blocs."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.title = ""
+        self.blocks = []
+        self._skip = 0
+        self._buf = []
+        self._in_title = False
+        self._any_text = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in SKIP_TAGS:
+            self._skip += 1
+        elif tag == "title":
+            self._in_title = True
+        elif tag in BLOCK_TAGS:
+            self._flush()
+
+    def handle_startendtag(self, tag, attrs):
+        pass
+
+    def handle_endtag(self, tag):
+        if tag in SKIP_TAGS and self._skip:
+            self._skip -= 1
+        elif tag == "title":
+            self._in_title = False
+        elif tag in BLOCK_TAGS:
+            self._flush()
+
+    def handle_data(self, data):
+        if self._skip:
+            return
+        if self._in_title:
+            self.title += data
+        else:
+            self._buf.append(data)
+            self._any_text.append(data)
+
+    def _flush(self):
+        text = " ".join("".join(self._buf).split())
+        self._buf = []
+        if text:
+            self.blocks.append(text)
+
+    def close(self):
+        super().close()
+        self._flush()
+        self.title = " ".join(self.title.split())
+
+
+def decode_html(data):
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("latin-1", "replace")
+
+
+def ds_page(url):
+    """Recupere la page, extrait le texte lisible, convertit pour la DS."""
+    raw = fetch(url, timeout=25)
+    reader = PageReader()
+    reader.feed(decode_html(raw))
+    reader.close()
+
+    paras = []
+    for b in reader.blocks:
+        t = clean_text(b, 300)
+        if len(t) >= 25:
+            paras.append(t)
+    if len(paras) < 2:
+        # repli : tout le texte de la page, decoupe en morceaux
+        whole = clean_text(" ".join(reader._any_text), 100000)
+        paras = [whole[i:i + 280] for i in range(0, len(whole), 280)]
+        paras = [p for p in paras if len(p) >= 25]
+    return json.dumps({
+        "t": clean_text(reader.title, 90),
+        "p": paras[:120],
+    }).encode()
 
 
 def fetch(url, timeout=25):
@@ -132,6 +227,18 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(502, "text/plain; charset=utf-8",
                            msg.encode("utf-8", "replace"))
 
+        elif parsed.path == "/ds/page":
+            target = qs.get("url", [""])[0]
+            if not target.startswith(("http://", "https://")):
+                self._send(400, "text/plain", b"bad url")
+                return
+            try:
+                self._send(200, "application/json; charset=utf-8", ds_page(target))
+            except Exception as e:
+                msg = "Erreur lecture page: %s" % e
+                self._send(502, "text/plain; charset=utf-8",
+                           msg.encode("utf-8", "replace"))
+
         elif parsed.path == "/img":
             target = qs.get("url", [""])[0]
             if not target.startswith(("http://", "https://")):
@@ -153,7 +260,8 @@ class Handler(BaseHTTPRequestHandler):
         else:
             body = (
                 "ds-gateway actif\nInstance SearXNG: %s\n"
-                "Endpoints: /search?q=...  /img?url=...\n" % SEARX_INSTANCE
+                "Endpoints: /search?q=...  /ds/search?q=...  "
+                "/ds/page?url=...  /img?url=...\n" % SEARX_INSTANCE
             ).encode()
             self._send(200, "text/plain; charset=utf-8", body)
 
