@@ -126,9 +126,6 @@ int  searxSearch(const char* base, const char* q, int cat,
 // fetch an image url (routes https through gateway /img proxy when available)
 int  searxFetchImage(const char* url, char** out, int* outlen,
                      char* errbuf, int errlen);
-// mode lecture : page convertie par la passerelle "/ds/page" (titre + para.)
-int  searxFetchPage(const char* base, const char* url, char* title, int tmax,
-                    char paras[][288], int maxparas, char* errbuf, int errlen);
 const char* catName(int cat);
 const char* catParam(int cat);
 

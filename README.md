@@ -16,18 +16,13 @@ par un **client SearXNG**. Icone : `logo.png` — ecran du haut : `ecran_haut.pn
 - **Resultats en bas** avec les **onglets facon Google** : `Tout`, `Images`,
   `Achats`, `Videos`, `Actus` (categories SearXNG : general, images, shopping,
   videos, news), pagination `<` / `>`.
-- **Detail d'un resultat** (ecran du haut, la banniere s'efface) :
+- **Resume direct sur l'ecran du haut** (principe "notpipe" : le serveur
+  convertit, la DS lit et affiche — aucun site ne s'ouvre, juste le resume) :
   - site : titre, nom du site, description, **miniature** (si fournie) et
     **QR code** du lien ;
   - image : l'image redimensionnee pour la DS + QR code du lien de l'image ;
   - shopping : image du produit, nom, **prix** + QR code ;
   - video : miniature, nom, **duree** + QR code.
-- **Mode lecture** : bouton **LIRE** dans le detail -> la page du resultat est
-  recuperee et **convertie par la passerelle** (`/ds/page` : titre +
-  paragraphes, ASCII pur, sans menus/publicites), puis **le contenu s'affiche
-  sur l'ecran du haut**, pagine (boutons `<` / `>` en bas, RETOUR ou B pour
-  revenir). C'est le principe "notpipe" : le serveur convertit, la DS lit et
-  affiche.
 - QR codes : lecture avec l'appareil photo du telephone -> ouvre le lien.
 
 ## Limites connues (materiel DS)

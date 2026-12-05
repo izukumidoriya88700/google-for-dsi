@@ -12,7 +12,7 @@
 
 enum {
     S_SPLASH, S_WIFI_AUTO, S_WIFI_SCAN, S_WIFI_PASS,
-    S_HOME, S_TYPE, S_SEARCHING, S_RESULTS, S_DETAIL, S_SET, S_READ,
+    S_HOME, S_TYPE, S_SEARCHING, S_RESULTS, S_DETAIL, S_SET,
 };
 
 static char query[MAX_QUERY] = "";
@@ -32,18 +32,6 @@ static unsigned char* curImg = NULL;
 static int curImgW = 0, curImgH = 0;
 static char curImgUrl[224] = "";
 static int curImgLoaded = 0;
-
-// mode lecture (contenu de page converti par la passerelle)
-#define READ_MAX_LINES  900
-#define READ_LINE_LEN   32
-#define READ_LINES_PAGE 18
-#define READ_PARA_LEN   288
-#define READ_MAX_PARAS  40
-static char readTitle[96];
-static char readLines[READ_MAX_LINES][READ_LINE_LEN];
-static int nReadLines = 0;
-static int readPage = 0;
-static int readLoaded = 0;
 
 #define RES_PER_PAGE 6
 #define ROW_H 26
@@ -288,94 +276,8 @@ static void screenDetail(void) {
         drawText(fbBot, 4, 34, dur, col(C_DGRAY));
     }
     drawWrapped(fbBot, 4, 50, SCR_W - 12, cur.snippet, col(C_BLACK));
-    drawTextClip(fbBot, 4, SCR_H - 46, cur.url, col(C_DGRAY), SCR_W - 12);
-    drawButton(fbBot, 6, SCR_H - 22, 78, 20, "LIRE", col(C_WHITE), col(C_BLACK));
+    drawTextClip(fbBot, 4, SCR_H - 26, cur.url, col(C_DGRAY), SCR_W - 12);
     drawButton(fbBot, SCR_W - 90, SCR_H - 22, 86, 20, "RETOUR", col(C_WHITE), col(C_BLACK));
-}
-
-// ---------------------------------------------------------------------------
-// mode lecture : la passerelle convertit la page, la DS affiche le texte
-// ---------------------------------------------------------------------------
-static void wrapPara(const char* p) {
-    char line[READ_LINE_LEN];
-    int ll = 0;
-    while (*p && nReadLines < READ_MAX_LINES) {
-        while (*p == ' ') p++;
-        if (!*p) break;
-        char word[READ_LINE_LEN];
-        int wl = 0;
-        while (*p && *p != ' ' && wl < READ_LINE_LEN - 2) word[wl++] = *p++;
-        word[wl] = 0;
-        if (ll + wl + (ll ? 1 : 0) > READ_LINE_LEN - 2) {
-            line[ll] = 0;
-            memcpy(readLines[nReadLines++], line, (size_t)ll + 1);
-            ll = 0;
-            if (!wl) continue;
-        }
-        if (ll) line[ll++] = ' ';
-        memcpy(line + ll, word, (size_t)wl + 1);
-        ll += wl;
-    }
-    if (ll > 0 && nReadLines < READ_MAX_LINES) {
-        line[ll] = 0;
-        memcpy(readLines[nReadLines++], line, (size_t)ll + 1);
-    }
-    if (nReadLines < READ_MAX_LINES)          // ligne vide = fin de paragraphe
-        readLines[nReadLines++][0] = 0;
-}
-
-static void buildReadLines(const char paras[][READ_PARA_LEN], int np) {
-    nReadLines = 0;
-    readPage = 0;
-    for (int i = 0; i < np; i++) wrapPara(paras[i]);
-}
-
-static void loadReadPage(void) {
-    readTitle[0] = 0;
-    nReadLines = 0;
-    readPage = 0;
-
-    drawBannerTop();
-    gfxClear(fbTop, col(C_BGTOP));
-    drawText(fbTop, 52, 90, "Chargement de la page...", col(C_DGRAY));
-    gfxClear(fbBot, col(C_BGTOP));
-    drawLogo(fbBot, (SCR_W - 48) / 2, 40, 48);
-    drawText(fbBot, 52, 100, "Conversion serveur...", col(C_DGRAY));
-
-    static char paras[READ_MAX_PARAS][READ_PARA_LEN];
-    int np = searxFetchPage(g_gateway, cur.url, readTitle, sizeof(readTitle),
-                            paras, READ_MAX_PARAS, errMsg, sizeof(errMsg));
-    if (np < 0) np = 0;
-    buildReadLines(paras, np);
-}
-
-static void screenRead(void) {
-    // haut : le contenu de la page
-    gfxClear(fbTop, col(C_WHITE));
-    fillRect(fbTop, 0, 0, SCR_W, 14, col(C_SEL));
-    drawTextClip(fbTop, 4, 3, readTitle[0] ? readTitle : cur.title,
-                 col(C_BLACK), SCR_W - 8);
-    fillRect(fbTop, 0, 14, SCR_W, 1, col(C_MGRAY));
-    int start = readPage * READ_LINES_PAGE;
-    for (int i = 0; i < READ_LINES_PAGE; i++) {
-        int li = start + i;
-        if (li >= nReadLines) break;
-        if (readLines[li][0])
-            drawText(fbTop, 4, 20 + i * 9, readLines[li], col(C_BLACK));
-    }
-    if (!nReadLines)
-        drawText(fbTop, 8, 40, errMsg[0] ? errMsg : "Page vide.", col(C_RED));
-
-    // bas : navigation
-    gfxClear(fbBot, col(C_BGTOP));
-    int total = (nReadLines + READ_LINES_PAGE - 1) / READ_LINES_PAGE;
-    if (total < 1) total = 1;
-    char pg[32];
-    snprintf(pg, sizeof(pg), "Page %d/%d", readPage + 1, total);
-    drawText(fbBot, (SCR_W - textW(pg)) / 2, 130, pg, col(C_DGRAY));
-    drawButton(fbBot, 8, 160, 60, 24, "<", col(C_WHITE), col(C_BLACK));
-    drawButton(fbBot, 98, 160, 60, 24, "RETOUR", col(C_WHITE), col(C_BLACK));
-    drawButton(fbBot, 188, 160, 60, 24, ">", col(C_WHITE), col(C_BLACK));
 }
 
 // ---------------------------------------------------------------------------
@@ -609,9 +511,6 @@ int main(void) {
                     drawText(fbBot, 48, 90, "Chargement de l'image...", col(C_DGRAY));
                 }
                 break;
-            case S_READ:
-                if (readLoaded) screenRead();
-                break;
             default: break;
             }
             needsRedraw = 0;
@@ -739,39 +638,10 @@ int main(void) {
                 touchRead(&t);
                 int back = (keys & KEY_B) ||
                            inRect(t.px, t.py, SCR_W - 90, SCR_H - 22, 86, 20);
-                int lire = inRect(t.px, t.py, 6, SCR_H - 22, 78, 20);
                 if (back) {
                     freeCurImg();
                     curImgLoaded = 0;
                     gotoState(S_RESULTS);
-                } else if (lire) {
-                    readLoaded = 0;
-                    gotoState(S_READ);
-                }
-            }
-            break;
-
-        case S_READ:
-            if (!readLoaded) {
-                loadReadPage();
-                readLoaded = 1;
-                needsRedraw = 1;
-                break;
-            }
-            if (keys & KEY_B) { gotoState(S_DETAIL); break; }
-            if (keys & KEY_TOUCH) {
-                touchPosition t;
-                touchRead(&t);
-                int total = (nReadLines + READ_LINES_PAGE - 1) / READ_LINES_PAGE;
-                if (inRect(t.px, t.py, 8, 160, 60, 24) && readPage > 0) {
-                    readPage--;
-                    needsRedraw = 1;
-                } else if (inRect(t.px, t.py, 188, 160, 60, 24) &&
-                           readPage + 1 < total) {
-                    readPage++;
-                    needsRedraw = 1;
-                } else if (inRect(t.px, t.py, 98, 160, 60, 24)) {
-                    gotoState(S_DETAIL);
                 }
             }
             break;
