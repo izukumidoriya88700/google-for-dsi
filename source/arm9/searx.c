@@ -4,13 +4,17 @@
 #include <stdlib.h>
 
 // ---------------------------------------------------------------------------
-// SearXNG JSON API client
+// Client de recherche
 //
-// Deux modes, comme "notpipe" pour la video :
-//  1) passerelle "/ds/search" : le serveur convertit tout (ASCII, tronque,
-//     compact) et la DS ne fait qu'afficher ;
-//  2) repli "/search" : JSON SearXNG brut (instance directe ou passerelle
-//     plus ancienne).
+// Mode direct (par defaut, aucun serveur) : la DS interroge elle-meme, en
+// HTTP pur (libdswifi n'a pas de TLS) :
+//   Tout / Shopping / Actus -> DuckDuckGo Lite (secours wiby.me JSON)
+//   Images                  -> API Wikimedia Commons (miniatures en HTTP)
+//   Videos                  -> API archive.org (miniatures en HTTP)
+//
+// Mode passerelle (optionnel, REGLAGES) :
+//  1) "/ds/search" : le serveur convertit tout (ASCII, tronque, compact) ;
+//  2) repli "/search" : JSON SearXNG brut (instance directe ou passerelle).
 // ---------------------------------------------------------------------------
 
 static const char* CAT_NAMES[CAT_COUNT] = {
@@ -35,6 +39,149 @@ const char* catParam(int cat) {
 // principale : DuckDuckGo Lite ; secours : wiby.me (JSON).
 
 static void urlEncode(const char* s, char* out, int outmax);
+static void collapseWs(char* s);
+
+// Images en direct : API Wikimedia Commons (HTTP pur). Miniatures servis par
+// thumb.wikimedia.org, qui accepte aussi le HTTP.
+static int commonsImageSearch(const char* q, Result* out, int max,
+                              char* errbuf, int errlen) {
+    char qe[192];
+    urlEncode(q, qe, sizeof(qe));
+    char url[512];
+    snprintf(url, sizeof(url),
+             "http://commons.wikimedia.org/w/api.php?action=query"
+             "&generator=search&gsrsearch=%s%%20filetype:bitmap&gsrlimit=20"
+             "&gsrnamespace=6&prop=imageinfo&iiprop=url&iiurlwidth=240"
+             "&format=json",
+             qe);
+
+    char* body = NULL;
+    int blen = 0;
+    if (httpGet(url, &body, &blen, 128 * 1024, errbuf, errlen) < 0 || !body)
+        return -1;
+
+    JVal* root = jparse(body);
+    free(body);
+    if (!root) {
+        snprintf(errbuf, errlen, "Images: reponse invalide");
+        return -1;
+    }
+
+    JVal* pages = jget(jget(root, "query"), "pages");
+    int count = 0;
+    for (JVal* ch = pages ? pages->c : NULL; ch && count < max; ch = ch->nx) {
+        if (ch->t != JOBJ) continue;
+        JVal* ii = jidx(jget(ch, "imageinfo"), 0);
+        if (!ii) continue;
+        const char* thumb = jstr(jget(ii, "thumburl"), "");
+        if (!thumb || !*thumb) continue;
+
+        Result* d = &out[count];
+        memset(d, 0, sizeof(Result));
+        strncpy(d->img, thumb, sizeof(d->img) - 1);
+        d->img[sizeof(d->img) - 1] = 0;
+        if (!strncmp(d->img, "https://", 8))
+            memcpy(d->img, "http://", 7);        // la DS ne fait pas de TLS
+        strncpy(d->thumb, d->img, sizeof(d->thumb) - 1);
+        snprintf(d->url, sizeof(d->url), "%s",
+                 jstr(jget(ii, "descriptionurl"), ""));
+        strncpy(d->site, "commons.wikimedia.org", sizeof(d->site) - 1);
+
+        const char* t = jstr(jget(ch, "title"), "");
+        if (t && *t) {
+            if (!strncmp(t, "File:", 5)) t += 5;
+            strncpy(d->title, t, sizeof(d->title) - 1);
+            d->title[sizeof(d->title) - 1] = 0;
+            sanitize(d->title);
+        }
+        d->kind = K_IMAGE;
+        count++;
+    }
+    jfree(root);
+    if (count == 0) {
+        snprintf(errbuf, errlen, "Images: aucun resultat");
+        return -1;
+    }
+    return count;
+}
+
+// Videos en direct : API archive.org (HTTP pur, miniatures incluses).
+static void fmtLen(JVal* v, char* out, int outmax) {
+    out[0] = 0;
+    if (!v) return;
+    if (v->t == JSTR && v->s && *v->s) {
+        strncpy(out, v->s, outmax - 1);
+        out[outmax - 1] = 0;
+        return;
+    }
+    if (v->t == JNUM && v->n > 0) {
+        int t = (int)v->n;
+        if (t >= 3600)
+            snprintf(out, outmax, "%d:%02d:%02d", t / 3600, (t / 60) % 60, t % 60);
+        else
+            snprintf(out, outmax, "%d:%02d", t / 60, t % 60);
+    }
+}
+
+static int archiveVideoSearch(const char* q, Result* out, int max,
+                              char* errbuf, int errlen) {
+    char qe[192];
+    urlEncode(q, qe, sizeof(qe));
+    char url[512];
+    snprintf(url, sizeof(url),
+             "http://archive.org/advancedsearch.php?q=%s+AND+mediatype%%3Amovies"
+             "&fl%%5B%%5D=identifier&fl%%5B%%5D=title&fl%%5B%%5D=length"
+             "&rows=20&page=1&output=json",
+             qe);
+
+    char* body = NULL;
+    int blen = 0;
+    if (httpGet(url, &body, &blen, 128 * 1024, errbuf, errlen) < 0 || !body)
+        return -1;
+
+    JVal* root = jparse(body);
+    free(body);
+    if (!root) {
+        snprintf(errbuf, errlen, "Videos: reponse invalide");
+        return -1;
+    }
+
+    JVal* docs = jget(jget(root, "response"), "docs");
+    int n = docs ? jlen(docs) : 0;
+    int count = 0;
+    for (int i = 0; i < n && count < max; i++) {
+        JVal* d0 = jidx(docs, i);
+        if (!d0 || d0->t != JOBJ) continue;
+        const char* id = jstr(jget(d0, "identifier"), "");
+        if (!id || !*id) continue;
+
+        Result* d = &out[count];
+        memset(d, 0, sizeof(Result));
+        snprintf(d->url, sizeof(d->url), "https://archive.org/details/%s", id);
+        snprintf(d->thumb, sizeof(d->thumb), "http://archive.org/services/img/%s", id);
+        strncpy(d->site, "archive.org", sizeof(d->site) - 1);
+
+        const char* t = jstr(jget(d0, "title"), "");
+        if (t && *t) {
+            strncpy(d->title, t, sizeof(d->title) - 1);
+            d->title[sizeof(d->title) - 1] = 0;
+            sanitize(d->title);
+            collapseWs(d->title);
+        }
+        if (!d->title[0])
+            strncpy(d->title, id, sizeof(d->title) - 1);
+
+        fmtLen(jget(d0, "length"), d->length, (int)sizeof(d->length));
+        d->kind = K_VIDEO;
+        count++;
+    }
+    jfree(root);
+    if (count == 0) {
+        snprintf(errbuf, errlen, "Videos: aucun resultat");
+        return -1;
+    }
+    return count;
+}
 
 static void urlDecode(const char* s, int len, char* out, int outmax) {
     int o = 0;
@@ -84,7 +231,7 @@ static void hostFromUrl(const char* url, char* out, int outmax) {
     out[l] = 0;
 }
 
-static int ddgSearch(const char* q, Result* out, int max,
+static int ddgSearch(const char* q, Result* out, int max, int kind,
                      char* errbuf, int errlen) {
     char qe[192];
     urlEncode(q, qe, sizeof(qe));
@@ -155,7 +302,7 @@ static int ddgSearch(const char* q, Result* out, int max,
         memset(d, 0, sizeof(Result));
         strncpy(d->url, url2, sizeof(d->url) - 1);
         hostFromUrl(d->url, d->site, (int)sizeof(d->site));
-        d->kind = K_GENERAL;
+        d->kind = kind;
 
         // titre : texte de l'ancre
         const char* cls = strstr(a, "result-link");
@@ -205,7 +352,7 @@ static int ddgSearch(const char* q, Result* out, int max,
     return count;
 }
 
-static int wibySearch(const char* q, Result* out, int max,
+static int wibySearch(const char* q, Result* out, int max, int kind,
                       char* errbuf, int errlen) {
     char qe[192];
     urlEncode(q, qe, sizeof(qe));
@@ -247,7 +394,7 @@ static int wibySearch(const char* q, Result* out, int max,
         } else {
             strncpy(d->title, d->site, sizeof(d->title) - 1);
         }
-        d->kind = K_GENERAL;
+        d->kind = kind;
         count++;
     }
     jfree(root);
@@ -349,14 +496,20 @@ int searxSearch(const char* base, const char* q, int cat,
 
     // 0) mode direct : aucune passerelle configuree -> la DS cherche elle-meme
     if (!base || !*base) {
-        if (cat != CAT_GENERAL) {
-            snprintf(errbuf, errlen,
-                     "Mode direct : onglet Tout uniquement");
-            return -1;
+        int kind = K_GENERAL;
+        if (cat == CAT_SHOPPING) kind = K_SHOPPING;
+        else if (cat == CAT_NEWS) kind = K_NEWS;
+        if (cat == CAT_IMAGES) {
+            return commonsImageSearch(q, out, max, errbuf, errlen);
         }
-        int n = ddgSearch(q, out, max, errbuf, errlen);
+        if (cat == CAT_VIDEOS) {
+            int n = archiveVideoSearch(q, out, max, errbuf, errlen);
+            if (n > 0) return n;
+            return ddgSearch(q, out, max, kind, errbuf, errlen);
+        }
+        int n = ddgSearch(q, out, max, kind, errbuf, errlen);
         if (n > 0) return n;
-        return wibySearch(q, out, max, errbuf, errlen);
+        return wibySearch(q, out, max, kind, errbuf, errlen);
     }
 
     // 1) mode compact : la passerelle convertit (optionnel, pour tout)
@@ -410,9 +563,9 @@ int searxSearch(const char* base, const char* q, int cat,
     if (count <= 0) {
         // 3) dernier recours : recherche directe (aucun serveur)
         if (cat == CAT_GENERAL) {
-            int n = ddgSearch(q, out, max, errbuf, errlen);
+            int n = ddgSearch(q, out, max, K_GENERAL, errbuf, errlen);
             if (n > 0) return n;
-            n = wibySearch(q, out, max, errbuf, errlen);
+            n = wibySearch(q, out, max, K_GENERAL, errbuf, errlen);
             if (n > 0) return n;
         }
         snprintf(errbuf, errlen, "Aucun resultat");

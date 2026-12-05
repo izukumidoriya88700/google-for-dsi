@@ -29,13 +29,17 @@ par un **client SearXNG**. Icone : `logo.png` — ecran du haut : `ecran_haut.pn
 
 Par defaut, **la DS cherche toute seule avec son WiFi**, rien d'autre :
 
-- elle interroge directement **DuckDuckGo Lite** (moteur de recherche,
-  accessible en HTTP pur, que la DS sait lire) et affiche les resultats ;
-- secours automatique : **wiby.me** (JSON) si DuckDuckGo est injoignable ;
+- **Tout / Achats / Actus** : **DuckDuckGo Lite** directement (HTTP pur, que
+  la DS sait lire) ; secours automatique **wiby.me** (JSON) ;
+- **Images** : **Wikimedia Commons** (API HTTP, miniatures affichees sur la
+  DS sans aucun serveur) ;
+- **Videos** : **archive.org** (API HTTP, miniatures + duree) ;
 - rien a installer, rien a regler : connexion WiFi -> recherche -> resultats.
 
-Dans ce mode, l'onglet **Tout** est actif (les onglets Images/Achats/Videos
-viennent de SearXNG, voir passerelle optionnelle ci-dessous).
+Notes honnetes sur le mode direct : "Achats" affiche des resultats web
+(boutiques en ligne) sans prix automatique ; les videos viennent d'
+archive.org (films/domaine public, pas YouTube) ; les images viennent de
+Wikimedia Commons.
 
 ## Passerelle OPTIONNELLE (pas obligatoire)
 
