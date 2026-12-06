@@ -119,6 +119,37 @@ static void splashFlash(const char* msg, int frames) {
     waitFrames(frames);
 }
 
+// ecran de diagnostic WiFi : traduction lisible de la trace du handshake
+// sur l'ecran du HAUT (lisible / photographiable), attend un appui sur A
+static void showDiag(const char* err, int frames) {
+    char ev[384], concl[256];
+    wifiDiagnose(ev, sizeof(ev), concl, sizeof(concl));
+    gfxClear(fbTop, col(C_WHITE));
+    gfxClear(fbBot, col(C_BGTOP));
+    drawLogo(fbBot, (SCR_W - 64) / 2, 10, 64);
+    drawText(fbBot, (SCR_W - textW(tr(TR_APP_NAME))) / 2, 80,
+             tr(TR_APP_NAME), col(C_BLACK));
+    drawText(fbTop, 8, 4, "Diagnostic WiFi", col(C_BLACK));
+    fillRect(fbTop, 8, 16, SCR_W - 16, 2, col(C_MGRAY));
+    if (err && err[0]) {
+        drawTextClip(fbTop, 8, 22, err, col(C_DGRAY), SCR_W - 16);
+        drawWrapped(fbTop, 8, 36, SCR_W - 16, ev, col(C_DGRAY));
+    } else {
+        drawWrapped(fbTop, 8, 24, SCR_W - 16, ev, col(C_DGRAY));
+    }
+    fillRect(fbTop, 8, 96, SCR_W - 16, 2, col(C_LGRAY));
+    drawWrapped(fbTop, 8, 104, SCR_W - 16, concl, col(C_BLACK));
+    drawText(fbTop, 8, 180, "A : continuer", col(C_MGRAY));
+    gfxRequestFlip();
+    for (int i = 0; i < frames; i++) {
+        scanKeys();
+        u32 kd = keysDown();
+        if (kd & (KEY_A | KEY_B | KEY_START | KEY_SELECT)) break;
+        swiWaitForVBlank();
+        gfxPresent();
+    }
+}
+
 // splash a deux lignes : ligne 1 dans la boite, ligne 2 en dessous
 static void splashFlash2(const char* l1, const char* l2, int frames) {
     drawSplash(l1);
@@ -521,8 +552,7 @@ int main(void) {
         char msg[96];
         snprintf(msg, sizeof(msg), "Echec WiFi (raison %u)",
                  wfcGetLastDiscReason());
-        wifiAppendTrace(msg, sizeof(msg));
-        splashFlash(msg, 240);
+        showDiag(msg, 900);
     }
 
     // 2) sinon : reseaux memorises de l'app / selection manuelle
@@ -638,7 +668,7 @@ int main(void) {
                                 onWifiConnected();
                                 break;
                             }
-                            splashFlash(err, 120);
+                            showDiag(err, 900);
                         }
                         if (!isOpen) {
                             strncpy(passbuf, skey, sizeof(passbuf) - 1);
@@ -668,7 +698,7 @@ int main(void) {
                             onWifiConnected();
                             break;
                         }
-                        splashFlash(err, 120);
+                        showDiag(err, 900);
                     } else {
                         splashFlash(tr(TR_NET_NOTFOUND), 90);
                     }

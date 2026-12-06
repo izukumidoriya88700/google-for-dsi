@@ -158,30 +158,83 @@ wait:
     else {
         snprintf(err, errlen, "Connexion impossible (etat %d, raison %u)",
                  lastSt, wfcGetLastDiscReason());
-        wifiAppendTrace(err, errlen);
     }
     return -1;
 }
 
 // ---------------------------------------------------------------------------
-// trace du handshake WPA ecrite par l'ARM7 en RAM partagee (0x02001000) :
+// trace du handshake WPA ecrite par l'ARM7 en RAM partagee (0x02001000),
+// traduite ici en phrases simples + conclusion automatique :
 // 10=msg2 envoye (keyinfo)  11=assoc  21=verif MIC (1 ok / 2 echec)
 // 22=GTK dechiffre  23=GTK echoue  25=msg4 envoye  30=deconnexion (raison)
 // 40=PMK chargee (somme 16 bits) -- 8 derniers evenements
 // ---------------------------------------------------------------------------
-void wifiAppendTrace(char* err, int errlen) {
+void wifiDiagnose(char* evtxt, int evlen, char* concl, int conlen) {
     volatile u32* t = (volatile u32*)0x02001000;
     u32 seq = t[0];
-    if (!seq) return;
-    int n = seq > 5 ? 5 : (int)seq;
-    int pos = strlen(err);
-    if (pos + 2 >= errlen) return;
-    pos += snprintf(err + pos, errlen - pos, " t:");
-    for (int i = n - 1; i >= 0 && pos < errlen - 8; i--) {
-        u32 w = t[1 + ((seq - 1 - i) & 7)];
-        pos += snprintf(err + pos, errlen - pos, " %02lX%06lX",
-                        (unsigned long)(w >> 24), (unsigned long)(w & 0xFFFFFF));
+    if (!seq) {
+        snprintf(evtxt, evlen, "Aucune trace : l'echec a lieu avant l'association.");
+        snprintf(concl, conlen,
+                 "Conclusion: le reseau n'a pas repondu. Verifiez le nom du reseau"
+                 " et rapprochez-vous de la box, puis reessayez.");
+        return;
     }
+    int n = seq > 8 ? 8 : (int)seq;
+    u32 ev[8];
+    for (int i = 0; i < n; i++)
+        ev[i] = t[1 + ((seq - n + i) & 7)];
+
+    int pos = 0;
+    int sawMsg2 = 0, micOk = 0, micFail = 0;
+    unsigned reason = 0xFFFF, pmkSum = 0;
+    int havePmk = 0;
+    for (int i = 0; i < n; i++) {
+        unsigned e = ev[i] >> 24, a = ev[i] & 0xFFFFFF;
+        const char* w = NULL;
+        if (e == 0x11) w = "association envoyee";
+        else if (e == 0x40) { pmkSum = a; havePmk = 1; }
+        else if (e == 0x10) { sawMsg2 = 1; w = "reponse envoyee a la box"; }
+        else if (e == 0x21 && a == 1) { micOk = 1; w = "box: cle VALIDE"; }
+        else if (e == 0x21 && a == 2) { micFail = 1; w = "box: verif ECHEC"; }
+        else if (e == 0x22) w = "cle de groupe recue";
+        else if (e == 0x23) w = "cle de groupe: ECHEC";
+        else if (e == 0x25) w = "confirmation finale envoyee";
+        else if (e == 0x30) { reason = a; w = "deconnexion"; }
+        if (w) pos += snprintf(evtxt + pos, evlen - pos, "%s%s",
+                               pos ? " > " : "", w);
+    }
+    if (havePmk && pos < evlen - 24)
+        pos += snprintf(evtxt + pos, evlen - pos, "  [cle interne: %04lX]",
+                        (unsigned long)pmkSum);
+    if (reason != 0xFFFF && pos < evlen - 32)
+        pos += snprintf(evtxt + pos, evlen - pos, "  [code %lu]",
+                        (unsigned long)reason);
+
+    if (micOk)
+        snprintf(concl, conlen,
+                 "Conclusion: votre cle est CORRECTE (la box l'a validee)."
+                 " Le probleme vient d'ailleurs: reessayez, ou testez un autre reseau."
+                 " Notez le code [cle interne: XXXX] affiche.");
+    else if (micFail)
+        snprintf(concl, conlen,
+                 "Conclusion: CLE INCORRECTE. Retapez la cle WiFi"
+                 " (attention aux majuscules et aux chiffres)."
+                 " Notez le code [cle interne: XXXX] affiche.");
+    else if (sawMsg2 && reason == 23)
+        snprintf(concl, conlen,
+                 "Conclusion: la box REFUSE notre reponse: cle probablement fausse."
+                 " Retapez la cle (majuscules/chiffres), ou testez un autre reseau"
+                 " (certains sont incompatibles avec la DSi)."
+                 " Notez le code [cle interne: XXXX].");
+    else if (sawMsg2)
+        snprintf(concl, conlen,
+                 "Conclusion: la box n'a pas repondu a notre reponse"
+                 " (echange interrompu). Reessayez; si cela persiste," 
+                 " la box est peut-etre incompatible avec la DSi.");
+    else
+        snprintf(concl, conlen,
+                 "Conclusion: la box a refuse l'association."
+                 " Rapprochez-vous de la box et reessayez.");
 }
 
 // ---------------------------------------------------------------------------
