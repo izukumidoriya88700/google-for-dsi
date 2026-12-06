@@ -41,6 +41,7 @@ static void decodeAssets(void);
 
 #include "gen_banner.h"
 #include "gen_logo.h"
+#include "gen_wifi.h"
 
 const unsigned char* assetBanner(int* len) {
     *len = banner_png_size; return banner_png;
@@ -114,6 +115,14 @@ int gfxTheme(void) { return g_theme; }
 
 
 u16 col(int id) { return pal[id]; }
+
+// Icone signal WiFi : level 0..3 (niveau 1..4), dark = theme sombre
+void drawWifiIcon(u16* fb, int x, int y, int size, int level, int dark) {
+    if (level < 0 || level > 3) return;
+    int idx = (dark ? 4 : 0) + level;
+    blitRgbaFit(fb, x, y, size, size,
+                wifi_icon_rgba[idx], WIFI_ICON_SIZE, WIFI_ICON_SIZE);
+}
 void gfxClear(u16* fb, u16 c) {
     for (int i = 0; i < SCR_W * SCR_H; i++) fb[i] = c;
 }

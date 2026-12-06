@@ -79,6 +79,7 @@ assets :
 	@python3 tools/gen_assets.py
 	@python3 tools/png2c.py assets/ecran_haut.png source/arm9/gen_banner.h banner_png
 	@python3 tools/png2c.py assets/logo.png source/arm9/gen_logo.h logo_png
+	@python3 tools/gen_wifi_icons.py
 
 #---------------------------------------------------------------------------------
 $(BUILD):

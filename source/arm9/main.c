@@ -183,6 +183,7 @@ static void trySavedNetworks(void) {
 static void screenHome(void) {
     drawBannerTop();
     gfxClear(fbBot, col(C_BGTOP));
+    drawWifiIcon(fbBot, 4, 4, 16, (int)wlmgrGetSignalStrength(), gfxTheme());
     drawLogo(fbBot, (SCR_W - 56) / 2, 4, 56);
     drawButton(fbBot, SCR_W - 50, 4, 46, 18,
                gfxTheme() ? tr(TR_DARK) : tr(TR_LIGHT),
@@ -423,9 +424,8 @@ static void screenScan(int scanning) {
             int y = 20 + (int)i * 20;
             fillRect(fbBot, 4, y, SCR_W - 8, 18, col(C_WHITE));
             drawTextClip(fbBot, 8, y + 5, line, col(C_BLACK), 180);
-            static const char* bars[4] = { "[  ]", "[. ]", "[.i]", "[iI]" };
             unsigned rssi = wlanCalcSignalStrength(list[i].rssi);
-            drawText(fbBot, 196, y + 5, bars[rssi & 3], col(C_BLUE));
+            drawWifiIcon(fbBot, 194, y + 2, 15, (int)(rssi & 3), gfxTheme());
         }
     }
     drawButton(fbBot, 160, 166, 90, 20, tr(TR_RESCAN), col(C_WHITE), col(C_BLACK));
@@ -492,11 +492,20 @@ int main(void) {
     if (wifiStatus() != ASSOCSTATUS_ASSOCIATED && state != S_HOME)
         wifiBackToScan();
 
+    int uiTick = 0;
     while (1) {
         swiWaitForVBlank();
         gfxPresent();
         scanKeys();
         u32 keys = keysDown();
+
+        // icone WiFi temps reel sur l'ecran d'accueil
+        if (state == S_HOME && ++uiTick >= 30) {
+            uiTick = 0;
+            fillRect(fbBot, 2, 2, 20, 20, col(C_BGTOP));
+            drawWifiIcon(fbBot, 4, 4, 16, (int)wlmgrGetSignalStrength(),
+                         gfxTheme());
+        }
 
         // rendu : une seule fois par etat / changement
         if (needsRedraw) {

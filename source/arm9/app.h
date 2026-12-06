@@ -91,6 +91,7 @@ const unsigned char* assetBanner(int* len);
 const unsigned char* assetLogo(int* len);
 void  drawBannerTop(void);                  // banner on top screen
 void  drawLogo(u16* fb, int x, int y, int h);   // logo scaled to h
+void  drawWifiIcon(u16* fb, int x, int y, int size, int level, int dark);
 
 // keyboard ------------------------------------------------------------------
 enum { KB_NONE = 0, KB_BS = -2, KB_SHIFT = -3, KB_OK = -4 };
