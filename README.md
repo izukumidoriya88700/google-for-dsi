@@ -33,6 +33,21 @@ Francais, English, Espanol, Italiano, Deutsch. Memorise dans
 **QWERTZ** (allemand), **QWERTY** (anglais, espagnol, italien).
 Les resultats suivent la langue de ta requete (Bing detecte tout seul).
 
+## Connexion au demarrage (WiFi de la console)
+
+Au lancement, l'app teste **une par une les connexions 1 a 6 enregistrees
+dans les parametres Internet de la console DSi** (pas celles de l'app) :
+
+- slot avec un WiFi enregistre -> essai de connexion (etat affiche en
+  direct : `Connexion N : <nom du reseau>` + recherche/association/IP) ;
+- echec -> passage au slot suivant ; slot vide -> slot suivant ;
+- premier slot qui marche -> connecte, puis test d'acces internet ;
+- **aucun WiFi enregistre sur la console** -> message invitant a en
+  registrer un dans **Reglages Internet de la DSi**.
+
+En secours, les reseaux memorises par l'app (`/google4ds/wifi.ini`) et la
+selection manuelle des reseaux autour restent disponibles.
+
 ## Test reseau au demarrage
 
 Des que la DS est connectee au WiFi, l'app fait un **test de connexion reel**
@@ -101,6 +116,10 @@ Champ vide (defaut) = **recherche directe, aucun serveur**.
   recherche du reseau -> association -> adresse IP. En cas d'echec, le
   message contient le code d'etat final (ex. "Connexion impossible
   (etat 2)" = echec d'association, cle ou securite refusee).
+- Astuce : enregistrer le reseau dans les **parametres Internet de la DSi**
+  (Reglages systeme -> Internet) fait gagner du temps : l'essai automatique
+  au demarrage utilisera directement ce slot, avec la cle stockee par la
+  console.
 
 ## Compilation
 

@@ -118,7 +118,8 @@ enum {
     TR_LANG_LBL, TR_LANG_HINT, TR_T_ALL, TR_T_IMAGES, TR_T_SHOPPING,
     TR_T_VIDEOS, TR_T_NEWS, TR_THEME, TR_LIGHT, TR_DARK, TR_KB_LBL,
     TR_GATEWAY, TR_CHANGE, TR_B_BACK, TR_WPA_WARN,
-    TR_ST_CONN, TR_ST_SEARCH, TR_ST_ASSOC, TR_ST_IP, TR_COUNT
+    TR_ST_CONN, TR_ST_SEARCH, TR_ST_ASSOC, TR_ST_IP,
+    TR_SLOT_LBL, TR_NO_SLOTS1, TR_NO_SLOTS2, TR_COUNT
 };
 void gfxSetTheme(int dark);       // 0 = clair, 1 = sombre
 int  gfxTheme(void);
@@ -167,8 +168,12 @@ unsigned char* stbi_load_from_memory_cb(const unsigned char* buffer, int len,
 
 // wifi ----------------------------------------------------------------------
 int  wifiInit(void);                    // 0 ok
-int  wifiStartAutoConnect(void);        // firmware WFC slots
 int  wifiStartScan(void);               // 0 ok
+typedef void (*WifiSlotProgress)(int slotnum, const char* ssid, int status);
+// teste un par un les connexions 1-6 enregistrees sur la console
+// retour : numero de slot si connecte, 0 si aucun n'a marche,
+// -1 si aucun WiFi enregistre sur la console
+int  wifiTryConsoleSlots(WifiSlotProgress progress);
 WlanBssDesc* wifiScanGet(unsigned* count);
 void wifiSetConnProgress(void (*cb)(int status));  // affichage etat connexion
 int  wifiConnect(WlanBssDesc* ap, const char* key, char* err, int errlen);

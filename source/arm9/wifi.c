@@ -2,6 +2,7 @@
 #include <dswifi9.h>
 #include <string.h>
 #include <stdio.h>
+#include <stddef.h>
 #include <fat.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -23,11 +24,6 @@ static int g_nsaved = 0;
 
 int wifiInit(void) {
     return Wifi_InitDefault(false) ? 0 : -1;
-}
-
-int wifiStartAutoConnect(void) {
-    wfcLoadFromNvram();
-    return wfcBeginAutoConnect() ? 0 : -1;
 }
 
 int wifiStartScan(void) {
@@ -126,6 +122,108 @@ int wifiConnect(WlanBssDesc* ap, const char* key, char* err, int errlen) {
     else
         snprintf(err, errlen, "Connexion impossible (etat %d)", lastSt);
     return -1;
+}
+
+// ---------------------------------------------------------------------------
+// connexions WiFi enregistrees dans la console (slots NVRAM 1-6)
+// miroir de wfcLoadFromNvram : slots 1-3 reguliers (WEP), 4-6 etendus (WPA,
+// DSi uniquement). Chaque slot est teste un par un.
+// ---------------------------------------------------------------------------
+typedef struct {
+    WfcConnSlotEx ex;
+    int num;    // 1..6
+    int isEx;
+} ConsoleSlot;
+
+static int loadConsoleSlots(ConsoleSlot* out, int max) {
+    unsigned off_slots = g_envExtraInfo->nvram_offset_div8 * 8
+                       - 4 * sizeof(WfcConnSlot);
+    int n = 0;
+    memset(out, 0, max * sizeof(ConsoleSlot));
+
+    // slots 4-6 etendus (WPA) : DSi uniquement
+    if (systemIsTwlMode()) {
+        unsigned off_ex = off_slots - 3 * sizeof(WfcConnSlotEx);
+        for (int i = 0; i < 3 && n < max; i++) {
+            ConsoleSlot* s = &out[n];
+            memset(&s->ex, 0, sizeof(s->ex));
+            if (!pmReadNvram(&s->ex, off_ex + i * sizeof(WfcConnSlotEx),
+                             sizeof(WfcConnSlotEx)))
+                continue;
+            if (s->ex.base.conn_type == WfcConnType_Invalid)
+                continue;
+            if (svcGetCRC16(0, &s->ex.base, offsetof(WfcConnSlot, crc16))
+                    != s->ex.base.crc16)
+                continue;
+            if (svcGetCRC16(0, &s->ex.base + 1,
+                            offsetof(WfcConnSlotEx, crc16) - sizeof(WfcConnSlot))
+                    != s->ex.crc16)
+                continue;
+            s->num = 4 + i;
+            s->isEx = 1;
+            n++;
+        }
+    }
+
+    // slots 1-3 reguliers (WEP)
+    for (int i = 0; i < 3 && n < max; i++) {
+        ConsoleSlot* s = &out[n];
+        memset(&s->ex, 0, sizeof(s->ex));
+        if (!pmReadNvram(&s->ex.base, off_slots + i * sizeof(WfcConnSlot),
+                         sizeof(WfcConnSlot)))
+            continue;
+        if (s->ex.base.conn_type == WfcConnType_Invalid)
+            continue;
+        if (svcGetCRC16(0, &s->ex.base, offsetof(WfcConnSlot, crc16))
+                != s->ex.base.crc16)
+            continue;
+        s->num = 1 + i;
+        s->isEx = 0;
+        n++;
+    }
+    return n;
+}
+
+int wifiTryConsoleSlots(WifiSlotProgress progress) {
+    static ConsoleSlot slots[6];
+    int n = loadConsoleSlots(slots, 6);
+    if (n <= 0) return -1;
+
+    for (int i = 0; i < n; i++) {
+        ConsoleSlot* s = &slots[i];
+        char ssid[33];
+        unsigned len = s->ex.base.ssid_len;
+        if (len > 32) len = 32;
+        memcpy(ssid, s->ex.base.ssid, len);
+        ssid[len] = 0;
+        if (progress) progress(s->num, ssid, -1);
+
+        wfcClearConnSlots();
+        if (s->isEx) {
+            if (!wfcLoadSlotEx(&s->ex)) continue;
+        } else {
+            if (!wfcLoadSlot(&s->ex.base)) continue;
+        }
+        if (!wfcBeginAutoConnect()) continue;
+
+        int ticks = 0;
+        int lastSt = -1;
+        int sawProgress = 0;
+        while (1) {
+            swiWaitForVBlank();
+            int st = Wifi_AssocStatus();
+            if (st != lastSt) {
+                lastSt = st;
+                if (progress) progress(s->num, ssid, st);
+            }
+            if (st == ASSOCSTATUS_ASSOCIATED) return s->num;
+            if (st != ASSOCSTATUS_DISCONNECTED) sawProgress = 1;
+            else if (sawProgress) break;   // echec apres avoir commence
+            if (++ticks > 60 * 20) break;  // ~20 s max par slot
+        }
+        wlmgrDisassociate();
+    }
+    return 0;
 }
 
 // ---------------------------------------------------------------------------

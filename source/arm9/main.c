@@ -114,6 +114,32 @@ static void splashFlash(const char* msg, int frames) {
     waitFrames(frames);
 }
 
+// splash a deux lignes : ligne 1 dans la boite, ligne 2 en dessous
+static void splashFlash2(const char* l1, const char* l2, int frames) {
+    drawSplash(l1);
+    drawText(fbBot, 28, 134, l2, col(C_DGRAY));
+    gfxRequestFlip();
+    waitFrames(frames);
+}
+
+// etat en direct pendant l'essai d'un slot console :
+// ligne 1 = "Connexion N : <ssid>", ligne 2 = etat de connexion
+static void slotProgress(int slotnum, const char* ssid, int status) {
+    char l1[48];
+    snprintf(l1, sizeof(l1), "%s %d : %s", tr(TR_SLOT_LBL), slotnum, ssid);
+    const char* l2;
+    if (status < 0) l2 = "";
+    else if (status == 1) l2 = tr(TR_ST_SEARCH);
+    else if (status == 2) l2 = tr(TR_ST_ASSOC);
+    else if (status == 3) l2 = tr(TR_ST_IP);
+    else if (status == 4) l2 = tr(TR_NET_OK);
+    else l2 = tr(TR_ST_CONN);
+    drawSplash(l1);
+    drawText(fbBot, 28, 134, l2, col(C_DGRAY));
+    gfxRequestFlip();
+    waitFrames(2);
+}
+
 // niveau d'icone WiFi pour l'accueil : 0 = deconnecte, 1..4 = signal
 static int homeWifiLevel(void) {
     if (wifiStatus() != ASSOCSTATUS_ASSOCIATED) return 0;
@@ -477,24 +503,15 @@ int main(void) {
     if (wifiInit() < 0)
         splashFlash(tr(TR_NO_WIFI), 120);
 
-    // 1) wifi enregistres (slots WFC de la console)
-    if (wifiStartAutoConnect() == 0) {
-        splashFlash(tr(TR_CONN_SAVED), 2);
-        int lastSt = -1;
-        for (int f = 0; f < 60 * 12; f++) {
-            swiWaitForVBlank();
-            gfxPresent();
-            int st = wifiStatus();
-            if (st != lastSt && st != ASSOCSTATUS_DISCONNECTED) {
-                lastSt = st;
-                connProgress(st);
-            }
-            if (st == ASSOCSTATUS_ASSOCIATED) { onWifiConnected(); break; }
-            if (st == ASSOCSTATUS_DISCONNECTED) break;
-        }
+    // 1) connexions WiFi enregistrees sur la console (slots 1-6)
+    int slot = wifiTryConsoleSlots(slotProgress);
+    if (slot > 0) {
+        onWifiConnected();
+    } else if (slot < 0) {
+        splashFlash2(tr(TR_NO_SLOTS1), tr(TR_NO_SLOTS2), 180);
     }
 
-    // 2) sinon : selection des reseaux autour, dans la boucle principale
+    // 2) sinon : reseaux memorises de l'app / selection manuelle
     if (wifiStatus() != ASSOCSTATUS_ASSOCIATED && state != S_HOME)
         wifiBackToScan();
 

@@ -202,6 +202,17 @@ static const TrEntry strings[TR_COUNT] = {
     // TR_ST_IP
     { { "Adresse IP...", "IP address...", "Direccion IP...",
         "Indirizzo IP...", "IP-Adresse..." } },
+    // TR_SLOT_LBL
+    { { "Connexion", "Connection", "Conexion", "Connessione",
+        "Verbindung" } },
+    // TR_NO_SLOTS1
+    { { "Aucun WiFi enregistre", "No WiFi registered",
+        "Sin WiFi registrado", "Nessun WiFi salvato",
+        "Kein WLAN gespeichert" } },
+    // TR_NO_SLOTS2
+    { { "Reglages Internet de la DSi", "DSi Internet settings",
+        "Ajustes Internet de la DSi", "Impostazioni Internet DSi",
+        "DSi-Interneteinstellungen" } },
 };
 
 const char* tr(int id) {
