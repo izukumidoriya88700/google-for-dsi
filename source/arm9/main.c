@@ -507,6 +507,9 @@ int main(void) {
     int slot = wifiTryConsoleSlots(slotProgress);
     if (slot > 0) {
         onWifiConnected();
+    } else if (slot == -2) {
+        // slots WPA presents mais app lancee en mode DS (nds-bootstrap)
+        splashFlash2(tr(TR_TWL1), tr(TR_TWL2), 240);
     } else if (slot < 0) {
         splashFlash2(tr(TR_NO_SLOTS1), tr(TR_NO_SLOTS2), 180);
     }

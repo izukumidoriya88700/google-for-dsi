@@ -213,6 +213,13 @@ static const TrEntry strings[TR_COUNT] = {
     { { "Reglages Internet de la DSi", "DSi Internet settings",
         "Ajustes Internet de la DSi", "Impostazioni Internet DSi",
         "DSi-Interneteinstellungen" } },
+    // TR_TWL1
+    { { "WiFi WPA detecte", "WPA WiFi found", "WiFi WPA detectado",
+        "WiFi WPA rilevato", "WPA-WLAN gefunden" } },
+    // TR_TWL2
+    { { "TWLMenu++ : Y puis mode DSi", "TWLMenu++: Y then DSi mode",
+        "TWLMenu++: Y y modo DSi", "TWLMenu++: Y e modo DSi",
+        "TWLMenu++: Y dann DSi-Modus" } },
 };
 
 const char* tr(int id) {

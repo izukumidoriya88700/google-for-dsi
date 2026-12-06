@@ -177,8 +177,9 @@ static int loadConsoleSlots(ConsoleSlot* out, int max) {
     int n = 0;
     memset(out, 0, max * sizeof(ConsoleSlot));
 
-    // slots 4-6 etendus (WPA) : DSi uniquement
-    if (systemIsTwlMode()) {
+    // slots 4-6 etendus (WPA) : lus partout (pour detecter le cas "mode DS"
+    // sans TWL) mais utilisables uniquement en mode DSi
+    {
         unsigned off_ex = off_slots - 3 * sizeof(WfcConnSlotEx);
         for (int i = 0; i < 3 && n < max; i++) {
             ConsoleSlot* s = &out[n];
@@ -225,8 +226,13 @@ int wifiTryConsoleSlots(WifiSlotProgress progress) {
     int n = loadConsoleSlots(slots, 6);
     if (n <= 0) return -1;
 
+    int skippedWpa = 0;
     for (int i = 0; i < n; i++) {
         ConsoleSlot* s = &slots[i];
+        if (s->isEx && !systemIsTwlMode()) {
+            skippedWpa++;   // WPA impossible en mode DS
+            continue;
+        }
         char ssid[33];
         unsigned len = s->ex.base.ssid_len;
         if (len > 32) len = 32;
@@ -259,7 +265,7 @@ int wifiTryConsoleSlots(WifiSlotProgress progress) {
         }
         wlmgrDisassociate();
     }
-    return 0;
+    return skippedWpa ? -2 : 0;   // -2 = WiFi WPA present mais mode DS requis
 }
 
 // ---------------------------------------------------------------------------
