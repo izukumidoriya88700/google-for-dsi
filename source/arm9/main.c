@@ -28,6 +28,7 @@ static int state = S_SPLASH;
 static int needsRedraw = 1;
 static int shift = 0;
 static char apName[33];
+static char apAuth[16] = "";
 static char errMsg[96] = "";
 static unsigned char* curImg = NULL;
 static int curImgW = 0, curImgH = 0;
@@ -418,8 +419,8 @@ static void screenScan(int scanning) {
 
 static void screenPass(void) {
     gfxClear(fbTop, col(C_BGTOP));
-    char line[64];
-    snprintf(line, sizeof(line), "WiFi : %s", apName);
+    char line[80];
+    snprintf(line, sizeof(line), "WiFi : %s (%s)", apName, apAuth);
     drawText(fbTop, 8, 8, line, col(C_BLACK));
     drawText(fbTop, 8, 30, tr(TR_KEY_LBL), col(C_DGRAY));
     fillRect(fbTop, 4, 44, SCR_W - 8, 26, col(C_BARBG));
@@ -428,6 +429,8 @@ static void screenPass(void) {
     snprintf(shown, sizeof(shown), "%s_", passbuf);
     drawTextClip(fbTop, 10, 53, shown, col(C_BLACK), SCR_W - 24);
     drawText(fbTop, 8, 84, tr(TR_KB_OK), col(C_DGRAY));
+    if (strcmp(apAuth, "Ouvert") && !isDSiMode())
+        drawText(fbTop, 8, 104, tr(TR_WPA_WARN), col(C_RED));
     gfxClear(fbBot, col(C_BGTOP));
     kbDraw(fbBot, shift);
 }
@@ -534,17 +537,49 @@ int main(void) {
                     break;
                 }
                 if (list) {
+                    int sel = -1;
                     for (unsigned i = 0; i < count && i < 7; i++) {
                         int y = 20 + (int)i * 20;
                         if (inRect(t.px, t.py, 4, y, SCR_W - 8, 18)) {
-                            int len = list[i].ssid_len;
-                            if (len > 32) len = 32;
-                            memcpy(apName, list[i].ssid, len);
-                            apName[len] = 0;
-                            passbuf[0] = 0;
+                            sel = (int)i;
+                            break;
+                        }
+                    }
+                    if (sel >= 0) {
+                        int len = list[sel].ssid_len;
+                        if (len > 32) len = 32;
+                        memcpy(apName, list[sel].ssid, len);
+                        apName[len] = 0;
+                        snprintf(apAuth, sizeof(apAuth), "%s",
+                                 wifiAuthName(&list[sel]));
+
+                        char skey[64] = "";
+                        int si = savedFind(apName);
+                        if (si >= 0) {
+                            SavedNet s[8];
+                            int ns = savedLoad(s, 8);
+                            if (si < ns)
+                                strncpy(skey, s[si].key, sizeof(skey) - 1);
+                        }
+
+                        int isOpen = wifiIsOpen(&list[sel]);
+                        if (isOpen || skey[0]) {
+                            // reseau ouvert ou deja memorise : connexion directe
+                            splashFlash(tr(TR_CONN_AP), 2);
+                            char err[96];
+                            if (wifiConnect(&list[sel], skey, err,
+                                            sizeof(err)) == 0) {
+                                if (!isOpen) savedAdd(apName, skey);
+                                onWifiConnected();
+                                break;
+                            }
+                            splashFlash(err, 120);
+                        }
+                        if (!isOpen) {
+                            strncpy(passbuf, skey, sizeof(passbuf) - 1);
+                            passbuf[sizeof(passbuf) - 1] = 0;
                             shift = 0;
                             gotoState(S_WIFI_PASS);
-                            break;
                         }
                     }
                 }

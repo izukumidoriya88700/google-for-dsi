@@ -116,7 +116,7 @@ enum {
     TR_SETTINGS, TR_MODE_DIRECT, TR_NET_TESTING, TR_NET_OK, TR_NET_FAIL,
     TR_LANG_LBL, TR_LANG_HINT, TR_T_ALL, TR_T_IMAGES, TR_T_SHOPPING,
     TR_T_VIDEOS, TR_T_NEWS, TR_THEME, TR_LIGHT, TR_DARK, TR_KB_LBL,
-    TR_GATEWAY, TR_CHANGE, TR_B_BACK, TR_COUNT
+    TR_GATEWAY, TR_CHANGE, TR_B_BACK, TR_WPA_WARN, TR_COUNT
 };
 void gfxSetTheme(int dark);       // 0 = clair, 1 = sombre
 int  gfxTheme(void);
@@ -171,3 +171,5 @@ WlanBssDesc* wifiScanGet(unsigned* count);
 int  wifiConnect(WlanBssDesc* ap, const char* key, char* err, int errlen);
 int  wifiStatus(void);                  // ASSOCSTATUS_*
 u32  wifiIP(void);
+const char* wifiAuthName(WlanBssDesc* ap);   // "WPA2", "WPA", "WEP", "Ouvert"
+int  wifiIsOpen(WlanBssDesc* ap);            // reseau sans cle

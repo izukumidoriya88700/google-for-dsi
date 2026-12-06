@@ -46,6 +46,21 @@ int wifiStatus(void) {
     return Wifi_AssocStatus();
 }
 
+// Type de securite annonce par le reseau (bits 4..7 = WPA/WPA2, 1..3 = WEP)
+const char* wifiAuthName(WlanBssDesc* ap) {
+    unsigned mask = ap->auth_mask;
+    if (mask & 0xF0) {
+        unsigned t = 31 - __builtin_clz(mask & 0xF0);
+        return (t == 5 || t == 7) ? "WPA2" : "WPA";
+    }
+    if (mask & 0x0E) return "WEP";
+    return "Ouvert";
+}
+
+int wifiIsOpen(WlanBssDesc* ap) {
+    return (ap->auth_mask & 0xFE) == 0;
+}
+
 u32 wifiIP(void) {
     return Wifi_GetIP();
 }
@@ -72,7 +87,7 @@ int wifiConnect(WlanBssDesc* ap, const char* key, char* err, int errlen) {
             memcpy(auth.wep_key, key, klen);
         } else {
             if (klen < 8) {
-                snprintf(err, errlen, "Cle WPA trop courte (8+)");
+                snprintf(err, errlen, "Cle WPA trop courte (8 car. min)");
                 return -1;
             }
             wfcDeriveWpaKey(&auth, ap->ssid, ap->ssid_len, key, klen);

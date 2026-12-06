@@ -132,8 +132,8 @@ static const TrEntry strings[TR_COUNT] = {
     // TR_CANCEL_BTN
     { { "ANNULER", "CANCEL", "CANCELAR", "ANNULLA", "ABBRECHEN" } },
     // TR_KEY_LBL
-    { { "Cle WPA/WEP :", "WPA/WEP key:", "Clave WPA/WEP:",
-        "Chiave WPA/WEP:", "WPA/WEP Schluessel:" } },
+    { { "Mot de passe :", "Password:", "Contrasena:",
+        "Password:", "Passwort:" } },
     // TR_KB_OK
     { { "OK sur le clavier = valider", "OK on keyboard = confirm",
         "OK en el teclado = aceptar", "OK sulla tastiera = conferma",
@@ -186,6 +186,10 @@ static const TrEntry strings[TR_COUNT] = {
     // TR_B_BACK
     { { "B = retour", "B = back", "B = volver", "B = indietro",
         "B = zurueck" } },
+    // TR_WPA_WARN
+    { { "WPA2 : mode DSi requis", "WPA2: DSi mode required",
+        "WPA2: requiere modo DSi", "WPA2: richiede modo DSi",
+        "WPA2: DSi-Modus noetig" } },
 };
 
 const char* tr(int id) {
