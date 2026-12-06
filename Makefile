@@ -15,9 +15,9 @@ SOURCES		:=	source/arm9
 DATA		:=	data
 INCLUDES	:=	source/arm9
 
-GAME_TITLE	 := Google for DS
-GAME_SUBTITLE1 := Recherche SearXNG sur Nintendo DS
-GAME_SUBTITLE2 := homebrew - client searxng
+GAME_TITLE	 := google for dsi
+GAME_SUBTITLE1 := haiko and mistral ai
+GAME_SUBTITLE2 := web search homebrew
 GAME_ICON	 :=	$(CURDIR)/../assets/icon.bmp
 
 #---------------------------------------------------------------------------------

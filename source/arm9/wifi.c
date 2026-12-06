@@ -168,6 +168,8 @@ void cfgLoad(void) {
             if (!strncmp(line, "gateway=", 8)) {
                 strncpy(g_gateway, line + 8, sizeof(g_gateway) - 1);
                 g_gateway[sizeof(g_gateway) - 1] = 0;
+            } else if (!strncmp(line, "lang=", 5)) {
+                langSet(atoi(line + 5));
             }
         }
         fclose(f);
@@ -179,5 +181,6 @@ void cfgSave(void) {
     FILE* f = fopen(CFG_FILE, "w");
     if (!f) return;
     fprintf(f, "gateway=%s\n", g_gateway);
+    fprintf(f, "lang=%d\n", langGet());
     fclose(f);
 }

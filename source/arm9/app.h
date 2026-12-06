@@ -98,6 +98,26 @@ void kbDraw(u16* fb, int shift);
 int  kbHit(int tx, int ty, int shift);      // char, 0 none, <0 special
 void kbBackspace(char* buf);
 void kbAppend(char* buf, int max, char c);
+void kbSetLayoutForLang(int lang);         // qwerty / azerty / qwertz
+
+// langues --------------------------------------------------------------------
+enum { LANG_FR = 0, LANG_EN, LANG_ES, LANG_IT, LANG_DE, LANG_COUNT };
+enum {
+    TR_APP_NAME, TR_APP_AUTHOR, TR_STARTING, TR_NO_WIFI, TR_CONN_SAVED,
+    TR_CONN_AP, TR_CONN_MEM, TR_SEARCH_PH, TR_OK_SEARCH, TR_TEXT_LBL,
+    TR_DIRECT, TR_DIRECT_EMPTY, TR_GW_HINT1, TR_GW_HINT2, TR_SEARCHING,
+    TR_SEARCH_LBL, TR_CANCEL_B, TR_LOADING, TR_LOADING_IMG, TR_ERR_SEARCH,
+    TR_NO_IMAGE, TR_IMG_UNAVAIL, TR_QR_IMAGE, TR_QR_VIDEO, TR_QR_PRODUCT,
+    TR_QR_SITE, TR_DURATION, TR_BACK, TR_WIFI_LIST, TR_SCANNING, TR_NO_NET,
+    TR_RESCAN, TR_CANCEL_BTN, TR_KEY_LBL, TR_KB_OK, TR_NET_NOTFOUND,
+    TR_SETTINGS, TR_MODE_DIRECT, TR_NET_TESTING, TR_NET_OK, TR_NET_FAIL,
+    TR_LANG_LBL, TR_LANG_HINT, TR_T_ALL, TR_T_IMAGES, TR_T_SHOPPING,
+    TR_T_VIDEOS, TR_T_NEWS, TR_COUNT
+};
+void langSet(int lang);
+int  langGet(void);
+const char* langName(int lang);   // "Francais", "English"...
+const char* tr(int id);           // texte traduit de l'interface
 
 // json ----------------------------------------------------------------------
 enum { JNULL, JBOOL, JNUM, JSTR, JARR, JOBJ };

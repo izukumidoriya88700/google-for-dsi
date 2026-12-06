@@ -25,6 +25,24 @@ par un **client SearXNG**. Icone : `logo.png` — ecran du haut : `ecran_haut.pn
   - video : miniature, nom, **duree** + QR code.
 - QR codes : lecture avec l'appareil photo du telephone -> ouvre le lien.
 
+## Langues
+
+REGLAGES / SETTINGS -> bandeau **Langue** (toucher = changer) :
+Francais, English, Espanol, Italiano, Deutsch. Memorise dans
+`/google4ds/config.ini`. Le clavier suit la langue : **AZERTY** (francais),
+**QWERTZ** (allemand), **QWERTY** (anglais, espagnol, italien).
+Les resultats suivent la langue de ta requete (Bing detecte tout seul).
+
+## Test reseau au demarrage
+
+Des que la DS est connectee au WiFi, l'app fait un **test de connexion reel**
+(une petite requete HTTP) : `Reseau : OK` ou le message d'erreur exact
+(DNS, connexion...). Comme ca, si une recherche echoue ensuite, tu sais que
+le WiFi/acces internet n'est pas en cause.
+
+Pendant une recherche, l'ecran affiche l'etape reseau en direct (DNS,
+connexion, telechargement Ko) et **B annule**.
+
 ## Mode direct : AUCUN serveur requis
 
 Par defaut, **la DS cherche toute seule avec son WiFi**, rien d'autre :

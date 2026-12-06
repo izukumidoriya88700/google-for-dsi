@@ -14,6 +14,14 @@ typedef struct { int x, y, w, h; char label[4]; char out; int special; } Key;
 static Key keys[48];
 static int nkeys = 0;
 static int shiftState = 0;
+static int layout = 0;      // 0 = qwerty, 1 = azerty, 2 = qwertz
+
+void kbSetLayoutForLang(int lang) {
+    if (lang == LANG_FR) layout = 1;        // azerty
+    else if (lang == LANG_DE) layout = 2;   // qwertz
+    else layout = 0;                        // qwerty
+    nkeys = 0;                              // reconstruire le clavier
+}
 
 static void addKey(int x, int y, int w, int h, const char* label,
                    char out, int special) {
@@ -30,15 +38,23 @@ static void buildLayout(void) {
     static const char* r1[] = {"1","2","3","4","5","6","7","8","9","0"};
     for (int i = 0; i < 10; i++)
         addKey(KX0 + i * (KW + 1), KY0, KW, KH, r1[i], r1[i][0], 0);
-    static const char* r2[] = {"q","w","e","r","t","y","u","i","o","p"};
+    static const char* r2q[] = {"q","w","e","r","t","y","u","i","o","p"};
+    static const char* r2a[] = {"a","z","e","r","t","y","u","i","o","p"};
+    static const char* r2z[] = {"q","w","e","r","t","z","u","i","o","p"};
+    static const char* r3q[] = {"a","s","d","f","g","h","j","k","l","-"};
+    static const char* r3a[] = {"q","s","d","f","g","h","j","k","l","m"};
+    static const char* r4q[] = {"z","x","c","v","b","n","m",".","_"};
+    static const char* r4a[] = {"w","x","c","v","b","n","'",".","_"};
+    static const char* r4z[] = {"y","x","c","v","b","n","m",".","_"};
+    const char** r2 = (layout == 1) ? r2a : (layout == 2) ? r2z : r2q;
+    const char** r3 = (layout == 1) ? r3a : r3q;
+    const char** r4 = (layout == 1) ? r4a : (layout == 2) ? r4z : r4q;
     for (int i = 0; i < 10; i++)
         addKey(KX0 + i * (KW + 1), KY0 + (KH + 2), KW, KH, r2[i], r2[i][0], 0);
-    static const char* r3[] = {"a","s","d","f","g","h","j","k","l","-"};
     for (int i = 0; i < 10; i++)
         addKey(KX0 + i * (KW + 1), KY0 + 2 * (KH + 2), KW, KH, r3[i], r3[i][0], 0);
     int y3 = KY0 + 3 * (KH + 2);
     addKey(2, y3, 28, KH, "^", 0, KB_SHIFT);
-    static const char* r4[] = {"z","x","c","v","b","n","m",".","_"};
     for (int i = 0; i < 9; i++)
         addKey(2 + 28 + 2 + i * (KW + 1), y3, KW, KH, r4[i], r4[i][0], 0);
     addKey(2 + 28 + 2 + 9 * (KW + 1), y3, 28, KH, "<-", 0, KB_BS);

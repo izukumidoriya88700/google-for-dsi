@@ -97,7 +97,8 @@ static void drawSplash(const char* msg) {
     drawBannerTop();
     gfxClear(fbBot, col(C_BGTOP));
     drawLogo(fbBot, (SCR_W - 64) / 2, 10, 64);
-    drawText(fbBot, (SCR_W - textW("Google for DS")) / 2, 84, "Google for DS", col(C_BLACK));
+    drawText(fbBot, (SCR_W - textW(tr(TR_APP_NAME))) / 2, 80, tr(TR_APP_NAME), col(C_BLACK));
+    drawText(fbBot, (SCR_W - textW(tr(TR_APP_AUTHOR))) / 2, 92, tr(TR_APP_AUTHOR), col(C_DGRAY));
     fillRect(fbBot, 20, 110, SCR_W - 40, 20, col(C_WHITE));
     rectOutline(fbBot, 20, 110, SCR_W - 40, 20, col(C_MGRAY));
     drawText(fbBot, 28, 116, msg, col(C_DGRAY));
@@ -134,7 +135,7 @@ static void screenHome(void) {
 
     fillRect(fbBot, 16, 70, 224, 28, col(C_BARBG));
     rectOutline(fbBot, 16, 70, 224, 28, col(C_MGRAY));
-    drawText(fbBot, 24, 80, query[0] ? query : "Rechercher...",
+    drawText(fbBot, 24, 80, query[0] ? query : tr(TR_SEARCH_PH),
              query[0] ? col(C_BLACK) : col(C_MGRAY));
 
     u32 ip = wifiIP();
@@ -144,45 +145,51 @@ static void screenHome(void) {
              (unsigned long)((ip >> 16) & 0xff), (unsigned long)((ip >> 24) & 0xff));
     drawText(fbBot, 16, 112, buf, col(C_DGRAY));
     drawTextClip(fbBot, 16, 126,
-                 g_gateway[0] ? g_gateway : "Mode direct (sans serveur)",
+                 g_gateway[0] ? g_gateway : tr(TR_MODE_DIRECT),
                  g_gateway[0] ? col(C_DGRAY) : col(C_GREEN), SCR_W - 32);
 
-    drawButton(fbBot, 16, 166, 90, 20, "REGLAGES", col(C_WHITE), col(C_BLACK));
+    drawButton(fbBot, 16, 166, 90, 20, tr(TR_SETTINGS), col(C_WHITE), col(C_BLACK));
 }
 
 static void screenType(void) {
     drawSearchBarTop(query, 1);
-    drawText(fbTop, 10, 50, "OK = lancer la recherche", col(C_DGRAY));
+    drawText(fbTop, 10, 50, tr(TR_OK_SEARCH), col(C_DGRAY));
     gfxClear(fbBot, col(C_BGTOP));
-    drawText(fbBot, 8, 18, "Texte :", col(C_DGRAY));
+    drawText(fbBot, 8, 18, tr(TR_TEXT_LBL), col(C_DGRAY));
     kbDraw(fbBot, shift);
 }
 
 static void screenSet(void) {
     gfxClear(fbTop, col(C_BGTOP));
-    drawText(fbTop, 8, 8, "Recherche directe (par defaut)", col(C_BLACK));
+    drawText(fbTop, 8, 8, tr(TR_DIRECT), col(C_BLACK));
     fillRect(fbTop, 4, 24, SCR_W - 8, 26, col(C_BARBG));
     rectOutline(fbTop, 4, 24, SCR_W - 8, 26, col(C_MGRAY));
     drawTextClip(fbTop, 10, 33,
-                 cfgbuf[0] ? cfgbuf : "(direct : aucun serveur)",
+                 cfgbuf[0] ? cfgbuf : tr(TR_DIRECT_EMPTY),
                  cfgbuf[0] ? col(C_BLACK) : col(C_GREEN), SCR_W - 24);
-    drawText(fbTop, 8, 60, "Laisser VIDE = la DS cherche toute seule", col(C_DGRAY));
-    drawText(fbTop, 8, 72, "(option) URL passerelle SearXNG. OK = valider", col(C_DGRAY));
+    drawText(fbTop, 8, 60, tr(TR_GW_HINT1), col(C_DGRAY));
+    drawText(fbTop, 8, 72, tr(TR_GW_HINT2), col(C_DGRAY));
     gfxClear(fbBot, col(C_BGTOP));
+    char lbl[80];
+    snprintf(lbl, sizeof(lbl), "%s : %s", tr(TR_LANG_LBL), langName(langGet()));
+    fillRect(fbBot, 8, 8, SCR_W - 16, 22, col(C_WHITE));
+    rectOutline(fbBot, 8, 8, SCR_W - 16, 22, col(C_MGRAY));
+    drawText(fbBot, 16, 15, lbl, col(C_BLACK));
+    drawTextClip(fbBot, SCR_W - 96, 15, tr(TR_LANG_HINT), col(C_DGRAY), 88);
     kbDraw(fbBot, shift);
 }
 
 static void screenSearching(const char* status) {
     drawSearchBarTop(query, 0);
-    drawText(fbTop, 10, 50, "Recherche en cours...", col(C_DGRAY));
+    drawText(fbTop, 10, 50, tr(TR_SEARCHING), col(C_DGRAY));
     if (status && *status)
         drawTextClip(fbTop, 10, 66, status, col(C_DGRAY), SCR_W - 20);
     gfxClear(fbBot, col(C_BGTOP));
     drawLogo(fbBot, (SCR_W - 48) / 2, 30, 48);
     fillRect(fbBot, 20, 100, SCR_W - 40, 34, col(C_WHITE));
     rectOutline(fbBot, 20, 100, SCR_W - 40, 34, col(C_MGRAY));
-    drawText(fbBot, 28, 106, "Recherche", col(C_DGRAY));
-    drawText(fbBot, 28, 118, "B = annuler", col(C_DGRAY));
+    drawText(fbBot, 28, 106, tr(TR_SEARCH_LBL), col(C_DGRAY));
+    drawText(fbBot, 28, 118, tr(TR_CANCEL_B), col(C_DGRAY));
 }
 
 // progression reseau (branchee sur http.c) + annulation par B
@@ -191,7 +198,9 @@ static volatile int searchCancel = 0;
 static void searchProgress(const char* msg) {
     screenSearching(msg);
     gfxRequestFlip();
-    scanKeys();
+    swiWaitForVBlank();               // presente la bascule tout de suite :
+    gfxPresent();                     // sans ca, rien ne s'affiche pendant
+    scanKeys();                       // la recherche (ecran fige)
     if (keysDown() & KEY_B) searchCancel = 1;
 }
 
@@ -259,7 +268,8 @@ static void drawDetailTopBox(int imgBoxW) {
     } else {
         fillRect(fbTop, 4, 4, imgBoxW, SCR_H - 8, col(C_LGRAY));
         drawText(fbTop, 4 + imgBoxW / 2 - textW("image") / 2, SCR_H / 2 - 4,
-                 curImgUrl[0] ? "image indisponible" : "pas d'image", col(C_DGRAY));
+                 curImgUrl[0] ? tr(TR_IMG_UNAVAIL) : tr(TR_NO_IMAGE),
+                 col(C_DGRAY));
     }
 }
 
@@ -272,23 +282,23 @@ static void screenDetail(void) {
     if (cur.kind == K_IMAGE) {
         drawDetailTopBox(SCR_W - qrSize - 16);
         drawQrBox(fbTop, qrX, 4, qrSize, cur.url);
-        drawText(fbTop, qrX - 4, qrSize + 12, "QR: image", col(C_DGRAY));
+        drawText(fbTop, qrX - 4, qrSize + 12, tr(TR_QR_IMAGE), col(C_DGRAY));
     } else if (cur.kind == K_VIDEO) {
         drawDetailTopBox(SCR_W - qrSize - 16);
         drawQrBox(fbTop, qrX, 4, qrSize, cur.url);
-        drawText(fbTop, qrX - 4, qrSize + 12, "QR: video", col(C_DGRAY));
+        drawText(fbTop, qrX - 4, qrSize + 12, tr(TR_QR_VIDEO), col(C_DGRAY));
     } else if (cur.kind == K_SHOPPING) {
         drawDetailTopBox(SCR_W - qrSize - 16);
         drawQrBox(fbTop, qrX, 4, qrSize, cur.url);
-        drawText(fbTop, qrX - 4, qrSize + 12, "QR: produit", col(C_DGRAY));
+        drawText(fbTop, qrX - 4, qrSize + 12, tr(TR_QR_PRODUCT), col(C_DGRAY));
     } else {
         if (curImgUrl[0]) drawDetailTopBox(120);
         else {
             fillRect(fbTop, 4, 4, 120, 90, col(C_LGRAY));
-            drawText(fbTop, 20, 44, "pas d'image", col(C_DGRAY));
+            drawText(fbTop, 20, 44, tr(TR_NO_IMAGE), col(C_DGRAY));
         }
         drawQrBox(fbTop, qrX, 4, qrSize, cur.url);
-        drawText(fbTop, qrX - 4, qrSize + 12, "QR: site", col(C_DGRAY));
+        drawText(fbTop, qrX - 4, qrSize + 12, tr(TR_QR_SITE), col(C_DGRAY));
     }
 
     // bottom: info
@@ -300,12 +310,13 @@ static void screenDetail(void) {
         drawText(fbBot, 4, 34, cur.price, col(C_RED));
     if (cur.kind == K_VIDEO && cur.length[0]) {
         char dur[24];
-        snprintf(dur, sizeof(dur), "Duree: %s", cur.length);
+        snprintf(dur, sizeof(dur), "%s %s", tr(TR_DURATION), cur.length);
         drawText(fbBot, 4, 34, dur, col(C_DGRAY));
     }
     drawWrapped(fbBot, 4, 50, SCR_W - 12, cur.snippet, col(C_BLACK));
     drawTextClip(fbBot, 4, SCR_H - 26, cur.url, col(C_DGRAY), SCR_W - 12);
-    drawButton(fbBot, SCR_W - 90, SCR_H - 22, 86, 20, "RETOUR", col(C_WHITE), col(C_BLACK));
+    drawButton(fbBot, SCR_W - 90, SCR_H - 22, 86, 20, tr(TR_BACK),
+               col(C_WHITE), col(C_BLACK));
 }
 
 // ---------------------------------------------------------------------------
@@ -314,16 +325,16 @@ static void screenDetail(void) {
 static void screenScan(int scanning) {
     drawBannerTop();
     gfxClear(fbBot, col(C_BGTOP));
-    drawText(fbBot, 6, 4, "Reseaux WiFi detectes :", col(C_BLACK));
+    drawText(fbBot, 6, 4, tr(TR_WIFI_LIST), col(C_BLACK));
     if (scanning) {
-        drawText(fbBot, 6, 40, "Recherche des reseaux...", col(C_DGRAY));
-        drawButton(fbBot, 160, 166, 90, 20, "ANNULER", col(C_WHITE), col(C_BLACK));
+        drawText(fbBot, 6, 40, tr(TR_SCANNING), col(C_DGRAY));
+        drawButton(fbBot, 160, 166, 90, 20, tr(TR_CANCEL_BTN), col(C_WHITE), col(C_BLACK));
         return;
     }
     unsigned count = 0;
     WlanBssDesc* list = wifiScanGet(&count);
     if (!list || !count) {
-        drawText(fbBot, 6, 40, "Aucun reseau. Rescanez.", col(C_RED));
+        drawText(fbBot, 6, 40, tr(TR_NO_NET), col(C_RED));
     } else {
         for (unsigned i = 0; i < count && i < 7; i++) {
             char line[40];
@@ -339,7 +350,7 @@ static void screenScan(int scanning) {
             drawText(fbBot, 196, y + 5, bars[rssi & 3], col(C_BLUE));
         }
     }
-    drawButton(fbBot, 160, 166, 90, 20, "RESCAN", col(C_WHITE), col(C_BLACK));
+    drawButton(fbBot, 160, 166, 90, 20, tr(TR_RESCAN), col(C_WHITE), col(C_BLACK));
 }
 
 static void screenPass(void) {
@@ -347,13 +358,13 @@ static void screenPass(void) {
     char line[64];
     snprintf(line, sizeof(line), "WiFi : %s", apName);
     drawText(fbTop, 8, 8, line, col(C_BLACK));
-    drawText(fbTop, 8, 30, "Cle WPA/WEP :", col(C_DGRAY));
+    drawText(fbTop, 8, 30, tr(TR_KEY_LBL), col(C_DGRAY));
     fillRect(fbTop, 4, 44, SCR_W - 8, 26, col(C_BARBG));
     rectOutline(fbTop, 4, 44, SCR_W - 8, 26, col(C_MGRAY));
     char shown[72];
     snprintf(shown, sizeof(shown), "%s_", passbuf);
     drawTextClip(fbTop, 10, 53, shown, col(C_BLACK), SCR_W - 24);
-    drawText(fbTop, 8, 84, "OK sur le clavier = valider", col(C_DGRAY));
+    drawText(fbTop, 8, 84, tr(TR_KB_OK), col(C_DGRAY));
     gfxClear(fbBot, col(C_BGTOP));
     kbDraw(fbBot, shift);
 }
@@ -372,13 +383,14 @@ static int handleKeyboard(char* buf, int bufmax, touchPosition t) {
 int main(void) {
     gfxInit();
     cfgLoad();
+    kbSetLayoutForLang(langGet());
 
-    drawSplash("Demarrage...");
+    drawSplash(tr(TR_STARTING));
     gfxRequestFlip();
     waitFrames(2);
 
     if (wifiInit() < 0) {
-        drawSplash("Module WiFi indisponible");
+        drawSplash(tr(TR_NO_WIFI));
         gfxRequestFlip();
         waitFrames(120);
     }
@@ -386,7 +398,7 @@ int main(void) {
     // 1) wifi enregistres (slots WFC de la console)
     gotoState(S_WIFI_AUTO);
     if (wifiStartAutoConnect() == 0)
-        waitAssociated(60 * 12, "Connexion WiFi enregistree...");
+        waitAssociated(60 * 12, tr(TR_CONN_SAVED));
 
     // 2) sinon : reseaux autour
     if (wifiStatus() != ASSOCSTATUS_ASSOCIATED) {
@@ -428,7 +440,7 @@ int main(void) {
                     memcpy(ssid, list[j].ssid, l);
                     ssid[l] = 0;
                     if (!strcmp(ssid, saved[i].ssid)) {
-                        drawSplash("Connexion reseau memorise...");
+                        drawSplash(tr(TR_CONN_MEM));
                         gfxRequestFlip();
                         waitFrames(2);
                         char err[96];
@@ -494,7 +506,7 @@ int main(void) {
                 int r = handleKeyboard(passbuf, sizeof(passbuf), t);
                 if (r == 1) { screenPass(); gfxRequestFlip(); }
                 else if (r == 2) {
-                    drawSplash("Connexion au reseau...");
+                    drawSplash(tr(TR_CONN_AP));
                     gfxRequestFlip();
                     waitFrames(2);
                     unsigned count = 0;
@@ -521,7 +533,7 @@ int main(void) {
                         gfxRequestFlip();
                         waitFrames(120);
                     } else {
-                        drawSplash("Reseau introuvable");
+                        drawSplash(tr(TR_NET_NOTFOUND));
                         gfxRequestFlip();
                         waitFrames(90);
                     }
@@ -533,6 +545,22 @@ int main(void) {
 
     if (wifiStatus() != ASSOCSTATUS_ASSOCIATED && state != S_HOME)
         gotoState(S_HOME);
+
+    // test reseau reel : on sait tout de suite si le WiFi donne acces a internet
+    if (wifiStatus() == ASSOCSTATUS_ASSOCIATED) {
+        drawSplash(tr(TR_NET_TESTING));
+        gfxRequestFlip();
+        waitFrames(2);
+        char terr[96] = "";
+        char* tbody = NULL;
+        int tblen = 0;
+        int netok = httpGet("http://www.msftconnecttest.com/connecttest.txt",
+                            &tbody, &tblen, 4096, terr, sizeof(terr)) == 0;
+        if (tbody) free(tbody);
+        drawSplash(netok ? tr(TR_NET_OK) : terr);
+        gfxRequestFlip();
+        waitFrames(netok ? 60 : 150);
+    }
 
     while (1) {
         swiWaitForVBlank();
@@ -552,9 +580,9 @@ int main(void) {
                 if (curImgLoaded) screenDetail();
                 else {
                     gfxClear(fbTop, col(C_BGTOP));
-                    drawText(fbTop, 60, 90, "Chargement...", col(C_DGRAY));
+                    drawText(fbTop, 60, 90, tr(TR_LOADING), col(C_DGRAY));
                     gfxClear(fbBot, col(C_BGTOP));
-                    drawText(fbBot, 48, 90, "Chargement de l'image...", col(C_DGRAY));
+                    drawText(fbBot, 24, 90, tr(TR_LOADING_IMG), col(C_DGRAY));
                 }
                 break;
             default: break;
@@ -593,6 +621,13 @@ int main(void) {
             if (keys & KEY_TOUCH) {
                 touchPosition t;
                 touchRead(&t);
+                if (inRect(t.px, t.py, 8, 8, SCR_W - 16, 22)) {
+                    langSet((langGet() + 1) % LANG_COUNT);
+                    kbSetLayoutForLang(langGet());
+                    cfgSave();
+                    needsRedraw = 1;
+                    break;
+                }
                 int r = handleKeyboard(cfgbuf, sizeof(cfgbuf), t);
                 if (r == 2) {
                     if (cfgbuf[0] &&
@@ -624,7 +659,7 @@ int main(void) {
             else {
                 snprintf(errMsg, sizeof(errMsg), "%s", err);
                 gfxClear(fbTop, col(C_BGTOP));
-                drawText(fbTop, 8, 8, "Erreur de recherche :", col(C_RED));
+                drawText(fbTop, 8, 8, tr(TR_ERR_SEARCH), col(C_RED));
                 drawWrapped(fbTop, 8, 24, SCR_W - 16, err, col(C_DGRAY));
                 gfxClear(fbBot, col(C_BGTOP));
                 fillRect(fbBot, 8, 80, SCR_W - 16, 30, col(C_WHITE));

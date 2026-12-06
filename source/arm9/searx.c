@@ -23,8 +23,8 @@
 //  2) repli "/search" : JSON SearXNG brut (instance directe ou passerelle).
 // ---------------------------------------------------------------------------
 
-static const char* CAT_NAMES[CAT_COUNT] = {
-    "Tout", "Images", "Achats", "Videos", "Actus"
+static const int CAT_TR[CAT_COUNT] = {
+    TR_T_ALL, TR_T_IMAGES, TR_T_SHOPPING, TR_T_VIDEOS, TR_T_NEWS
 };
 static const char* CAT_PARAMS[CAT_COUNT] = {
     "general", "images", "shopping", "videos", "news"
@@ -32,7 +32,7 @@ static const char* CAT_PARAMS[CAT_COUNT] = {
 
 const char* catName(int cat) {
     if (cat < 0 || cat >= CAT_COUNT) return "?";
-    return CAT_NAMES[cat];
+    return tr(CAT_TR[cat]);
 }
 
 const char* catParam(int cat) {
