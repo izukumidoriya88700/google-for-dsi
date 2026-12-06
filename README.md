@@ -87,6 +87,21 @@ Champ vide (defaut) = **recherche directe, aucun serveur**.
   plus fiable), flashcard ou CFW avec **DLDI/FAT** requis pour la memoire des
   reglages.
 
+### Depannage WiFi
+
+- **WPA/WPA2 ne fonctionne qu'en mode DSi** (limite materielle de la DS) :
+  lancez le `.nds` depuis la carte SD de la DSi (TWiLightMenu / Unlaunch) ou
+  via un forwarder DSi. Depuis un linker en mode DS, seuls les reseaux
+  ouvert/WEP sont possibles ; l'app affiche alors l'avertissement rouge
+  "WPA2 : mode DSi requis".
+- Hotspot de telephone : securite **WPA2 uniquement** (pas de WPA3 ni
+  WPA2/WPA3 mixte), bande **2,4 GHz**, canal 1 a 11, et hotspot laisse
+  actif sur l'ecran des parametres.
+- Pendant la connexion, l'app affiche l'etat en direct :
+  recherche du reseau -> association -> adresse IP. En cas d'echec, le
+  message contient le code d'etat final (ex. "Connexion impossible
+  (etat 2)" = echec d'association, cle ou securite refusee).
+
 ## Compilation
 
 ```bash

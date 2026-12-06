@@ -190,6 +190,18 @@ static const TrEntry strings[TR_COUNT] = {
     { { "WPA2 : mode DSi requis", "WPA2: DSi mode required",
         "WPA2: requiere modo DSi", "WPA2: richiede modo DSi",
         "WPA2: DSi-Modus noetig" } },
+    // TR_ST_CONN
+    { { "Connexion...", "Connecting...", "Conectando...",
+        "Connessione...", "Verbinde..." } },
+    // TR_ST_SEARCH
+    { { "Recherche du reseau...", "Searching network...",
+        "Buscando red...", "Ricerca rete...", "Suche Netzwerk..." } },
+    // TR_ST_ASSOC
+    { { "Association...", "Associating...", "Asociando...",
+        "Associazione...", "Verbinde..." } },
+    // TR_ST_IP
+    { { "Adresse IP...", "IP address...", "Direccion IP...",
+        "Indirizzo IP...", "IP-Adresse..." } },
 };
 
 const char* tr(int id) {

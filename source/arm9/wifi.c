@@ -46,6 +46,13 @@ int wifiStatus(void) {
     return Wifi_AssocStatus();
 }
 
+// progression d'une tentative de connexion (affichage en direct)
+static void (*g_connProgress)(int status) = NULL;
+
+void wifiSetConnProgress(void (*cb)(int status)) {
+    g_connProgress = cb;
+}
+
 // Type de securite annonce par le reseau (bits 4..7 = WPA/WPA2, 1..3 = WEP)
 const char* wifiAuthName(WlanBssDesc* ap) {
     unsigned mask = ap->auth_mask;
@@ -100,14 +107,24 @@ int wifiConnect(WlanBssDesc* ap, const char* key, char* err, int errlen) {
     }
 
     int ticks = 0;
+    int lastSt = -1;
+    int sawProgress = 0;
     while (1) {
         swiWaitForVBlank();
         int st = Wifi_AssocStatus();
+        if (st != lastSt) {
+            lastSt = st;
+            if (g_connProgress) g_connProgress(st);
+        }
         if (st == ASSOCSTATUS_ASSOCIATED) return 0;
-        if (st == ASSOCSTATUS_DISCONNECTED && ++ticks > 60) break;
-        if (++ticks > 60 * 20) break;   // ~20 s max
+        if (st != ASSOCSTATUS_DISCONNECTED) sawProgress = 1;
+        else if (sawProgress) break;      // echec apres avoir commence
+        if (++ticks > 60 * 30) break;     // ~30 s max
     }
-    snprintf(err, errlen, "Connexion impossible");
+    if (ap->auth_type >= WlanBssAuthType_WPA_PSK_TKIP && !isDSiMode())
+        snprintf(err, errlen, "WPA : mode DSi requis");
+    else
+        snprintf(err, errlen, "Connexion impossible (etat %d)", lastSt);
     return -1;
 }
 

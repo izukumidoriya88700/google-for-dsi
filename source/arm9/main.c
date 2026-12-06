@@ -114,6 +114,20 @@ static void splashFlash(const char* msg, int frames) {
     waitFrames(frames);
 }
 
+// etat de connexion affiche en direct pendant une tentative WiFi
+static void connProgress(int st) {
+    const char* m;
+    if (st == 1) m = tr(TR_ST_SEARCH);
+    else if (st == 2) m = tr(TR_ST_ASSOC);
+    else if (st == 3) m = tr(TR_ST_IP);
+    else if (st == 4) m = tr(TR_NET_OK);
+    else m = tr(TR_ST_CONN);
+    drawSplash(m);
+    gfxRequestFlip();
+    swiWaitForVBlank();
+    gfxPresent();
+}
+
 static WlanBssDesc* findApByName(const char* ssid) {
     unsigned count = 0;
     WlanBssDesc* list = wifiScanGet(&count);
@@ -450,6 +464,7 @@ int main(void) {
     gfxInit();
     cfgLoad();
     kbSetLayoutForLang(langGet());
+    wifiSetConnProgress(connProgress);
 
     splashFlash(tr(TR_STARTING), 2);
 
@@ -459,10 +474,15 @@ int main(void) {
     // 1) wifi enregistres (slots WFC de la console)
     if (wifiStartAutoConnect() == 0) {
         splashFlash(tr(TR_CONN_SAVED), 2);
+        int lastSt = -1;
         for (int f = 0; f < 60 * 12; f++) {
             swiWaitForVBlank();
             gfxPresent();
             int st = wifiStatus();
+            if (st != lastSt && st != ASSOCSTATUS_DISCONNECTED) {
+                lastSt = st;
+                connProgress(st);
+            }
             if (st == ASSOCSTATUS_ASSOCIATED) { onWifiConnected(); break; }
             if (st == ASSOCSTATUS_DISCONNECTED) break;
         }
