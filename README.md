@@ -118,8 +118,15 @@ Champ vide (defaut) = **recherche directe, aucun serveur**.
   actif sur l'ecran des parametres.
 - Pendant la connexion, l'app affiche l'etat en direct :
   recherche du reseau -> association -> adresse IP. En cas d'echec, le
-  message contient le code d'etat final (ex. "Connexion impossible
-  (etat 2)" = echec d'association, cle ou securite refusee).
+  message contient le code d'etat final et la **raison IEEE de
+  deconnexion** donnee par le point d'acces (ex. "Connexion impossible
+  (etat 2, raison 15)"). Raisons usuelles : 0 = pas de reponse du reseau
+  (echec avant association), 2 = authentification precedemment validee
+  expiree (cle refusee), 15 = echec du handshake 4-way WPA (cle ou PMK
+  incorrecte), 3/4 = le point d'acces s'est deconnecte, 8 = deconnexion
+  apres inactivite.
+- Si le boot echoue sur tous les slots, l'app affiche "Echec WiFi
+  (raison N)" avant l'ecran de selection.
 - Astuce : enregistrer le reseau dans les **parametres Internet de la DSi**
   (Reglages systeme -> Internet) fait gagner du temps : l'essai automatique
   au demarrage utilisera directement ce slot, avec la cle stockee par la
