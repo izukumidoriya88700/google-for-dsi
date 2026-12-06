@@ -155,10 +155,33 @@ wait:
     }
     if (ap->auth_type >= WlanBssAuthType_WPA_PSK_TKIP && !isDSiMode())
         snprintf(err, errlen, "WPA : mode DSi requis");
-    else
+    else {
         snprintf(err, errlen, "Connexion impossible (etat %d, raison %u)",
                  lastSt, wfcGetLastDiscReason());
+        wifiAppendTrace(err, errlen);
+    }
     return -1;
+}
+
+// ---------------------------------------------------------------------------
+// trace du handshake WPA ecrite par l'ARM7 en RAM partagee (0x02001000) :
+// 10=msg2 envoye (keyinfo)  11=assoc  21=verif MIC (1 ok / 2 echec)
+// 22=GTK dechiffre  23=GTK echoue  25=msg4 envoye  30=deconnexion (raison)
+// 40=PMK chargee (somme 16 bits) -- 8 derniers evenements
+// ---------------------------------------------------------------------------
+void wifiAppendTrace(char* err, int errlen) {
+    volatile u32* t = (volatile u32*)0x02001000;
+    u32 seq = t[0];
+    if (!seq) return;
+    int n = seq > 5 ? 5 : (int)seq;
+    int pos = strlen(err);
+    if (pos + 2 >= errlen) return;
+    pos += snprintf(err + pos, errlen - pos, " t:");
+    for (int i = n - 1; i >= 0 && pos < errlen - 8; i--) {
+        u32 w = t[1 + ((seq - 1 - i) & 7)];
+        pos += snprintf(err + pos, errlen - pos, " %02lX%06lX",
+                        (unsigned long)(w >> 24), (unsigned long)(w & 0xFFFFFF));
+    }
 }
 
 // ---------------------------------------------------------------------------

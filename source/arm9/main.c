@@ -518,10 +518,11 @@ int main(void) {
     } else if (slot < 0) {
         splashFlash2(tr(TR_NO_SLOTS1), tr(TR_NO_SLOTS2), 180);
     } else {
-        char msg[48];
+        char msg[96];
         snprintf(msg, sizeof(msg), "Echec WiFi (raison %u)",
                  wfcGetLastDiscReason());
-        splashFlash(msg, 180);
+        wifiAppendTrace(msg, sizeof(msg));
+        splashFlash(msg, 240);
     }
 
     // 2) sinon : reseaux memorises de l'app / selection manuelle
