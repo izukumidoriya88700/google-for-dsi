@@ -109,7 +109,12 @@ static void drawSplash(const char* msg) {
 }
 
 static void splashFlash(const char* msg, int frames) {
-    drawSplash(msg);
+    if (textW(msg) > SCR_W - 48) {
+        drawSplash("");
+        drawWrapped(fbBot, 28, 116, SCR_W - 56, msg, col(C_DGRAY));
+    } else {
+        drawSplash(msg);
+    }
     gfxRequestFlip();
     waitFrames(frames);
 }
