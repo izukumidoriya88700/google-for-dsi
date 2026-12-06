@@ -101,11 +101,43 @@ int wifiConnect(WlanBssDesc* ap, const char* key, char* err, int errlen) {
         }
     }
 
+    // Voie privilegiee : MEME mecanisme que la connexion aux slots de la
+    // console (qui fonctionne) : slot construit en RAM + scan cible par SSID
+    // + association via le chemin slot de dswifi.
+    if (ap->ssid_len > 0 && ap->ssid_len <= 32) {
+        static WfcConnSlotEx slot;  // main RAM
+        memset(&slot, 0, sizeof(slot));
+        memcpy(slot.base.ssid, ap->ssid, ap->ssid_len);
+        slot.base.ssid_len = ap->ssid_len;
+        if (ap->auth_type < WlanBssAuthType_WPA_PSK_TKIP) {
+            slot.base.conn_type = WfcConnType_WepNormal;
+            slot.base.wep_mode = (u8)ap->auth_type;  // 1/2/3 = WfcWepMode 40/104/128
+            slot.base.wep_is_ascii = 1;
+            memcpy(slot.base.wep_keys[0], key, strlen(key));
+        } else {
+            slot.base.conn_type = WfcConnType_WpaNormal;
+            slot.wpa_mode = (u8)ap->auth_type;
+            memcpy(slot.wpa_pmk, auth.wpa_psk, WLAN_WPA_PSK_LEN);
+        }
+
+        wfcClearConnSlots();
+        if (!wfcLoadSlotEx(&slot)) {
+            snprintf(err, errlen, "wfcLoadSlotEx a echoue");
+            return -1;
+        }
+        if (wfcBeginAutoConnect())
+            goto wait;
+        wfcClearConnSlots();
+        wlmgrDisassociate();
+        // si le demarrage a echoue : retomber sur la voie directe
+    }
+
     if (!wfcBeginConnect(ap, &auth)) {
         snprintf(err, errlen, "wfcBeginConnect a echoue");
         return -1;
     }
 
+wait:
     int ticks = 0;
     int lastSt = -1;
     int sawProgress = 0;
