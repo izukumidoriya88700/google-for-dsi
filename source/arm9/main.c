@@ -114,6 +114,12 @@ static void splashFlash(const char* msg, int frames) {
     waitFrames(frames);
 }
 
+// niveau d'icone WiFi pour l'accueil : 0 = deconnecte, 1..4 = signal
+static int homeWifiLevel(void) {
+    if (wifiStatus() != ASSOCSTATUS_ASSOCIATED) return 0;
+    return (int)wlmgrGetSignalStrength() + 1;
+}
+
 // etat de connexion affiche en direct pendant une tentative WiFi
 static void connProgress(int st) {
     const char* m;
@@ -183,7 +189,7 @@ static void trySavedNetworks(void) {
 static void screenHome(void) {
     drawBannerTop();
     gfxClear(fbBot, col(C_BGTOP));
-    drawWifiIcon(fbBot, 4, 4, 16, (int)wlmgrGetSignalStrength(), gfxTheme());
+    drawWifiIcon(fbBot, 4, 4, 16, homeWifiLevel(), gfxTheme());
     drawLogo(fbBot, (SCR_W - 56) / 2, 4, 56);
     drawButton(fbBot, SCR_W - 50, 4, 46, 18,
                gfxTheme() ? tr(TR_DARK) : tr(TR_LIGHT),
@@ -425,7 +431,7 @@ static void screenScan(int scanning) {
             fillRect(fbBot, 4, y, SCR_W - 8, 18, col(C_WHITE));
             drawTextClip(fbBot, 8, y + 5, line, col(C_BLACK), 180);
             unsigned rssi = wlanCalcSignalStrength(list[i].rssi);
-            drawWifiIcon(fbBot, 194, y + 2, 15, (int)(rssi & 3), gfxTheme());
+            drawWifiIcon(fbBot, 194, y + 2, 15, (int)(rssi & 3) + 1, gfxTheme());
         }
     }
     drawButton(fbBot, 160, 166, 90, 20, tr(TR_RESCAN), col(C_WHITE), col(C_BLACK));
@@ -503,8 +509,7 @@ int main(void) {
         if (state == S_HOME && ++uiTick >= 30) {
             uiTick = 0;
             fillRect(fbBot, 2, 2, 20, 20, col(C_BGTOP));
-            drawWifiIcon(fbBot, 4, 4, 16, (int)wlmgrGetSignalStrength(),
-                         gfxTheme());
+            drawWifiIcon(fbBot, 4, 4, 16, homeWifiLevel(), gfxTheme());
         }
 
         // rendu : une seule fois par etat / changement

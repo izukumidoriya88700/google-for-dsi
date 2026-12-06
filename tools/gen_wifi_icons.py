@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Genere source/arm9/gen_wifi.h : icones de signal WiFi en RGBA brut 32x32.
 
-Entrees : assets/wifi_light_1..4.png et assets/wifi_dark_1..4.png.
-Sortie  : const unsigned char wifi_icon_rgba[8][32*32*4] (ordre : clair 1-4,
-          puis sombre 1-4), reduites en 32x32 (nearest + alpha lisse).
+Entrees : assets/wifi_light_0..4.png et assets/wifi_dark_0..4.png
+          (niveau 0 = deconnecte).
+Sortie  : const unsigned char wifi_icon_rgba[10][32*32*4] (ordre : clair 0-4,
+          puis sombre 0-4), reduites en 32x32 (nearest + alpha lisse).
 """
 import os
 
@@ -17,8 +18,8 @@ ROOT = os.path.dirname(HERE)
 OUT = os.path.join(ROOT, "source", "arm9", "gen_wifi.h")
 
 SIZE = 32
-FILES = ["wifi_light_%d.png" % i for i in (1, 2, 3, 4)] + \
-        ["wifi_dark_%d.png" % i for i in (1, 2, 3, 4)]
+FILES = ["wifi_light_%d.png" % i for i in (0, 1, 2, 3, 4)] + \
+        ["wifi_dark_%d.png" % i for i in (0, 1, 2, 3, 4)]
 
 
 def main() -> None:
