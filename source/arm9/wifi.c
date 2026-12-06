@@ -197,6 +197,22 @@ static int loadConsoleSlots(ConsoleSlot* out, int max) {
                             offsetof(WfcConnSlotEx, crc16) - sizeof(WfcConnSlot))
                     != s->ex.crc16)
                 continue;
+            // Securite : si la console a stocke la phrase secrete (wpa_psk),
+            // rederivons la PMK nous-memes (PBKDF2 software) au lieu de
+            // supposer que le champ wpa_pmk contient une PMK valide.
+            {
+                const char* psk = s->ex.wpa_psk;
+                unsigned plen = 0;
+                while (plen < sizeof(s->ex.wpa_psk)
+                       && (u8)psk[plen] >= 0x20 && (u8)psk[plen] < 0x7f)
+                    plen++;
+                if (plen >= 8 && plen < sizeof(s->ex.wpa_psk) && psk[plen] == 0) {
+                    u8 pmk[32];
+                    if (wifiWpaDerivePmk(pmk, s->ex.base.ssid,
+                                         s->ex.base.ssid_len, psk, plen) == 0)
+                        memcpy(s->ex.wpa_pmk, pmk, sizeof(pmk));
+                }
+            }
             s->num = 4 + i;
             s->isEx = 1;
             n++;
