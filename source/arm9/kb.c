@@ -16,11 +16,23 @@ static int nkeys = 0;
 static int shiftState = 0;
 static int layout = 0;      // 0 = qwerty, 1 = azerty, 2 = qwertz
 
+void kbSetLayout(int l) {
+    if (l >= 0 && l <= 2) layout = l;
+    nkeys = 0;                              // reconstruire le clavier
+}
+
+int kbLayoutGet(void) { return layout; }
+
 void kbSetLayoutForLang(int lang) {
     if (lang == LANG_FR) layout = 1;        // azerty
     else if (lang == LANG_DE) layout = 2;   // qwertz
     else layout = 0;                        // qwerty
     nkeys = 0;                              // reconstruire le clavier
+}
+
+const char* kbLayoutName(void) {
+    static const char* n[3] = { "QWERTY", "AZERTY", "QWERTZ" };
+    return n[layout];
 }
 
 static void addKey(int x, int y, int w, int h, const char* label,

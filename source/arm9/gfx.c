@@ -16,6 +16,7 @@ u16* fbBot = NULL;             // rendu direct ecran du bas (VRAM C)
 static int topBgId = 0;
 static int topFlip = 0;        // 0 = banque A affichee, 1 = banque B affichee
 static int topNeedsFlip = 0;
+static int g_theme = 0;
 
 void gfxRequestFlip(void) { topNeedsFlip = 1; }
 
@@ -63,19 +64,7 @@ void gfxInit(void) {
     fbTop = (u16*)BG_GFX + 0x10000;   // rendu = banque B (cachee au depart)
     fbBot = (u16*)BG_GFX_SUB;
 
-    pal[C_WHITE]  = rgb15(255, 255, 255);
-    pal[C_BLACK]  = rgb15(20, 22, 26);
-    pal[C_DGRAY]  = rgb15(95, 99, 104);
-    pal[C_MGRAY]  = rgb15(150, 154, 160);
-    pal[C_LGRAY]  = rgb15(224, 226, 229);
-    pal[C_BLUE]   = rgb15(66, 133, 244);
-    pal[C_RED]    = rgb15(219, 68, 55);
-    pal[C_GREEN]  = rgb15(15, 157, 88);
-    pal[C_YELLOW] = rgb15(244, 180, 0);
-    pal[C_BGTOP]  = rgb15(245, 246, 248);
-    pal[C_BGBOT]  = rgb15(235, 237, 240);
-    pal[C_BARBG]  = pal[C_WHITE];
-    pal[C_SEL]    = rgb15(208, 226, 252);
+    gfxSetTheme(0);
 
     // pre-remplir les deux banques du haut (evite un flash au premier flip)
     for (int i = 0; i < SCR_W * SCR_H; i++) {
@@ -86,6 +75,43 @@ void gfxInit(void) {
 
     decodeAssets();
 }
+
+// theme 0 = clair, 1 = sombre (les accents restent identifies)
+void gfxSetTheme(int dark) {
+    g_theme = dark ? 1 : 0;
+    if (dark) {
+        pal[C_WHITE]  = rgb15(56, 58, 62);
+        pal[C_BLACK]  = rgb15(232, 234, 238);
+        pal[C_DGRAY]  = rgb15(155, 159, 166);
+        pal[C_MGRAY]  = rgb15(120, 124, 130);
+        pal[C_LGRAY]  = rgb15(66, 69, 74);
+        pal[C_BLUE]   = rgb15(130, 175, 250);
+        pal[C_RED]    = rgb15(240, 120, 105);
+        pal[C_GREEN]  = rgb15(110, 200, 140);
+        pal[C_YELLOW] = rgb15(240, 200, 90);
+        pal[C_BGTOP]  = rgb15(32, 33, 36);
+        pal[C_BGBOT]  = rgb15(24, 26, 28);
+        pal[C_BARBG]  = rgb15(56, 58, 62);
+        pal[C_SEL]    = rgb15(44, 80, 132);
+    } else {
+        pal[C_WHITE]  = rgb15(255, 255, 255);
+        pal[C_BLACK]  = rgb15(20, 22, 26);
+        pal[C_DGRAY]  = rgb15(95, 99, 104);
+        pal[C_MGRAY]  = rgb15(150, 154, 160);
+        pal[C_LGRAY]  = rgb15(224, 226, 229);
+        pal[C_BLUE]   = rgb15(66, 133, 244);
+        pal[C_RED]    = rgb15(219, 68, 55);
+        pal[C_GREEN]  = rgb15(15, 157, 88);
+        pal[C_YELLOW] = rgb15(244, 180, 0);
+        pal[C_BGTOP]  = rgb15(245, 246, 248);
+        pal[C_BGBOT]  = rgb15(235, 237, 240);
+        pal[C_BARBG]  = rgb15(255, 255, 255);
+        pal[C_SEL]    = rgb15(208, 226, 252);
+    }
+}
+
+int gfxTheme(void) { return g_theme; }
+
 
 u16 col(int id) { return pal[id]; }
 void gfxClear(u16* fb, u16 c) {
@@ -287,7 +313,9 @@ char* sanitize(char* s) {
 // QR codes
 // ---------------------------------------------------------------------------
 void drawQrBox(u16* fb, int bx, int by, int bsize, const char* text) {
-    fillRect(fb, bx, by, bsize, bsize, pal[C_WHITE]);
+    u16 qbg = RGB15(31, 31, 31) | BIT(15);
+    u16 qfg = RGB15(2, 2, 2) | BIT(15);
+    fillRect(fb, bx, by, bsize, bsize, qbg);
     rectOutline(fb, bx, by, bsize, bsize, pal[C_MGRAY]);
 
     static uint8_t qrcode[qrcodegen_BUFFER_LEN_MAX];
@@ -305,10 +333,10 @@ void drawQrBox(u16* fb, int bx, int by, int bsize, const char* text) {
     int qs = n * scale;
     int ox = bx + (bsize - qs) / 2;
     int oy = by + (bsize - qs) / 2;
-    fillRect(fb, ox - quiet, oy - quiet, qs + quiet * 2, qs + quiet * 2, pal[C_WHITE]);
+    fillRect(fb, ox - quiet, oy - quiet, qs + quiet * 2, qs + quiet * 2, qbg);
     for (int y = 0; y < n; y++)
         for (int x = 0; x < n; x++)
             if (qrcodegen_getModule(qrcode, x, y))
-                fillRect(fb, ox + x * scale, oy + y * scale, scale, scale, pal[C_BLACK]);
+                fillRect(fb, ox + x * scale, oy + y * scale, scale, scale, qfg);
 }
 

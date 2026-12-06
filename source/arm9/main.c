@@ -12,7 +12,8 @@
 
 enum {
     S_SPLASH, S_WIFI_AUTO, S_WIFI_SCAN, S_WIFI_PASS,
-    S_HOME, S_TYPE, S_SEARCHING, S_RESULTS, S_DETAIL, S_SET,
+    S_HOME, S_TYPE, S_SEARCHING, S_RESULTS, S_DETAIL,
+    S_SET, S_SET_KB,
 };
 
 static char query[MAX_QUERY] = "";
@@ -32,6 +33,8 @@ static unsigned char* curImg = NULL;
 static int curImgW = 0, curImgH = 0;
 static char curImgUrl[224] = "";
 static int curImgLoaded = 0;
+static int wifiHadList = 0;
+static int wifiSavedTried = 0;
 
 #define RES_PER_PAGE 6
 #define ROW_H 26
@@ -91,7 +94,7 @@ static void drawWrapped(u16* fb, int x, int y, int maxw, const char* s, u16 c) {
 }
 
 // ---------------------------------------------------------------------------
-// splash / wifi boot
+// splash / wifi
 // ---------------------------------------------------------------------------
 static void drawSplash(const char* msg) {
     drawBannerTop();
@@ -104,25 +107,59 @@ static void drawSplash(const char* msg) {
     drawText(fbBot, 28, 116, msg, col(C_DGRAY));
 }
 
-static int waitAssociated(int frames, const char* msg) {
-    static const char* dots[4] = { "", ".", "..", "..." };
-    char buf[96], last[96] = "";
-    int f = 0;
-    while (f < frames) {
-        snprintf(buf, sizeof(buf), "%s %s", msg, dots[(f / 30) % 4]);
-        if (strcmp(buf, last)) {          // redraw seulement si le texte change
-            drawSplash(buf);
-            gfxRequestFlip();
-            strcpy(last, buf);
-        }
-        swiWaitForVBlank();
-        gfxPresent();
-        int st = wifiStatus();
-        if (st == ASSOCSTATUS_ASSOCIATED) return 1;
-        if (st == ASSOCSTATUS_DISCONNECTED) return 0;
-        f++;
+static void splashFlash(const char* msg, int frames) {
+    drawSplash(msg);
+    gfxRequestFlip();
+    waitFrames(frames);
+}
+
+static WlanBssDesc* findApByName(const char* ssid) {
+    unsigned count = 0;
+    WlanBssDesc* list = wifiScanGet(&count);
+    if (!list) return NULL;
+    for (unsigned i = 0; i < count; i++) {
+        int len = list[i].ssid_len;
+        if (len > 32) len = 32;
+        char s[33];
+        memcpy(s, list[i].ssid, len);
+        s[len] = 0;
+        if (!strcmp(s, ssid)) return &list[i];
     }
-    return wifiStatus() == ASSOCSTATUS_ASSOCIATED;
+    return NULL;
+}
+
+static void wifiBackToScan(void) {
+    wifiHadList = 0;
+    wifiSavedTried = 0;
+    wifiStartScan();
+    gotoState(S_WIFI_SCAN);
+}
+
+// associe : test d'acces internet puis accueil
+static void onWifiConnected(void) {
+    splashFlash(tr(TR_NET_TESTING), 2);
+    char terr[96] = "";
+    char* tbody = NULL;
+    int tblen = 0;
+    int netok = httpGet("http://www.msftconnecttest.com/connecttest.txt",
+                        &tbody, &tblen, 4096, terr, sizeof(terr)) == 0;
+    if (tbody) free(tbody);
+    splashFlash(netok ? tr(TR_NET_OK) : terr, netok ? 60 : 150);
+    gotoState(S_HOME);
+}
+
+// essayer les reseaux memorises presents dans la liste de scan (une fois)
+static void trySavedNetworks(void) {
+    SavedNet saved[8];
+    int nsaved = savedLoad(saved, 8);
+    for (int i = 0; i < nsaved && wifiStatus() != ASSOCSTATUS_ASSOCIATED; i++) {
+        WlanBssDesc* ap = findApByName(saved[i].ssid);
+        if (!ap) continue;
+        splashFlash(tr(TR_CONN_MEM), 2);
+        char err[96];
+        if (wifiConnect(ap, saved[i].key, err, sizeof(err)) == 0)
+            savedAdd(saved[i].ssid, saved[i].key);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -132,6 +169,9 @@ static void screenHome(void) {
     drawBannerTop();
     gfxClear(fbBot, col(C_BGTOP));
     drawLogo(fbBot, (SCR_W - 56) / 2, 4, 56);
+    drawButton(fbBot, SCR_W - 50, 4, 46, 18,
+               gfxTheme() ? tr(TR_DARK) : tr(TR_LIGHT),
+               col(C_WHITE), col(C_BLACK));
 
     fillRect(fbBot, 16, 70, 224, 28, col(C_BARBG));
     rectOutline(fbBot, 16, 70, 224, 28, col(C_MGRAY));
@@ -161,7 +201,36 @@ static void screenType(void) {
 
 static void screenSet(void) {
     gfxClear(fbTop, col(C_BGTOP));
-    drawText(fbTop, 8, 8, tr(TR_DIRECT), col(C_BLACK));
+    drawText(fbTop, 8, 8, tr(TR_SETTINGS), col(C_BLACK));
+    char l[96];
+    snprintf(l, sizeof(l), "%s : %s", tr(TR_LANG_LBL), langName(langGet()));
+    drawText(fbTop, 8, 32, l, col(C_DGRAY));
+    snprintf(l, sizeof(l), "%s : %s", tr(TR_THEME),
+             gfxTheme() ? tr(TR_DARK) : tr(TR_LIGHT));
+    drawText(fbTop, 8, 48, l, col(C_DGRAY));
+    snprintf(l, sizeof(l), "%s : %s", tr(TR_KB_LBL), kbLayoutName());
+    drawText(fbTop, 8, 64, l, col(C_DGRAY));
+    drawTextClip(fbTop, 8, 92,
+                 g_gateway[0] ? g_gateway : tr(TR_MODE_DIRECT),
+                 g_gateway[0] ? col(C_DGRAY) : col(C_GREEN), SCR_W - 16);
+    drawText(fbTop, 8, SCR_H - 20, tr(TR_B_BACK), col(C_DGRAY));
+
+    gfxClear(fbBot, col(C_BGTOP));
+    const char* rows[5] = {
+        tr(TR_LANG_LBL), tr(TR_THEME), tr(TR_KB_LBL), "WiFi", tr(TR_GATEWAY)
+    };
+    for (int i = 0; i < 5; i++) {
+        int y = 6 + i * 30;
+        fillRect(fbBot, 8, y, SCR_W - 16, 24, col(C_WHITE));
+        rectOutline(fbBot, 8, y, SCR_W - 16, 24, col(C_MGRAY));
+        drawText(fbBot, 16, y + 8, rows[i], col(C_BLACK));
+        drawText(fbBot, SCR_W - 84, y + 8, tr(TR_CHANGE), col(C_DGRAY));
+    }
+}
+
+static void screenSetKb(void) {
+    gfxClear(fbTop, col(C_BGTOP));
+    drawText(fbTop, 8, 8, tr(TR_GATEWAY), col(C_BLACK));
     fillRect(fbTop, 4, 24, SCR_W - 8, 26, col(C_BARBG));
     rectOutline(fbTop, 4, 24, SCR_W - 8, 26, col(C_MGRAY));
     drawTextClip(fbTop, 10, 33,
@@ -170,12 +239,6 @@ static void screenSet(void) {
     drawText(fbTop, 8, 60, tr(TR_GW_HINT1), col(C_DGRAY));
     drawText(fbTop, 8, 72, tr(TR_GW_HINT2), col(C_DGRAY));
     gfxClear(fbBot, col(C_BGTOP));
-    char lbl[80];
-    snprintf(lbl, sizeof(lbl), "%s : %s", tr(TR_LANG_LBL), langName(langGet()));
-    fillRect(fbBot, 8, 8, SCR_W - 16, 22, col(C_WHITE));
-    rectOutline(fbBot, 8, 8, SCR_W - 16, 22, col(C_MGRAY));
-    drawText(fbBot, 16, 15, lbl, col(C_BLACK));
-    drawTextClip(fbBot, SCR_W - 96, 15, tr(TR_LANG_HINT), col(C_DGRAY), 88);
     kbDraw(fbBot, shift);
 }
 
@@ -385,182 +448,26 @@ int main(void) {
     cfgLoad();
     kbSetLayoutForLang(langGet());
 
-    drawSplash(tr(TR_STARTING));
-    gfxRequestFlip();
-    waitFrames(2);
+    splashFlash(tr(TR_STARTING), 2);
 
-    if (wifiInit() < 0) {
-        drawSplash(tr(TR_NO_WIFI));
-        gfxRequestFlip();
-        waitFrames(120);
-    }
+    if (wifiInit() < 0)
+        splashFlash(tr(TR_NO_WIFI), 120);
 
     // 1) wifi enregistres (slots WFC de la console)
-    gotoState(S_WIFI_AUTO);
-    if (wifiStartAutoConnect() == 0)
-        waitAssociated(60 * 12, tr(TR_CONN_SAVED));
-
-    // 2) sinon : reseaux autour
-    if (wifiStatus() != ASSOCSTATUS_ASSOCIATED) {
-        gotoState(S_WIFI_SCAN);
-        int scanDone = 0;
-        wifiStartScan();
-        int scanShown = 0;
-        while (1) {
+    if (wifiStartAutoConnect() == 0) {
+        splashFlash(tr(TR_CONN_SAVED), 2);
+        for (int f = 0; f < 60 * 12; f++) {
             swiWaitForVBlank();
             gfxPresent();
-            scanKeys();
-            if (keysDown() & KEY_START) { gotoState(S_HOME); break; }
-            unsigned count = 0;
-            WlanBssDesc* list = wifiScanGet(&count);
-            if (!scanShown) {
-                screenScan(list == NULL);
-                gfxRequestFlip();
-                scanShown = 1;
-            }
-            if (list) { scanDone = 1; break; }
-            if (keysDown() & KEY_TOUCH) {
-                touchPosition t;
-                touchRead(&t);
-                if (inRect(t.px, t.py, 160, 166, 90, 20)) { gotoState(S_HOME); break; }
-            }
-        }
-
-        // essayer les reseaux sauvegardes d'abord
-        SavedNet saved[8];
-        int nsaved = savedLoad(saved, 8);
-        if (state != S_HOME && scanDone && nsaved > 0) {
-            unsigned count = 0;
-            WlanBssDesc* list = wifiScanGet(&count);
-            for (int i = 0; i < nsaved && wifiStatus() != ASSOCSTATUS_ASSOCIATED; i++) {
-                for (unsigned j = 0; j < count; j++) {
-                    int l = list[j].ssid_len;
-                    if (l > 32) l = 32;
-                    char ssid[33];
-                    memcpy(ssid, list[j].ssid, l);
-                    ssid[l] = 0;
-                    if (!strcmp(ssid, saved[i].ssid)) {
-                        drawSplash(tr(TR_CONN_MEM));
-                        gfxRequestFlip();
-                        waitFrames(2);
-                        char err[96];
-                        if (wifiConnect(&list[j], saved[i].key, err, sizeof(err)) == 0)
-                            savedAdd(ssid, saved[i].key);
-                        break;
-                    }
-                }
-            }
-        }
-
-        // sinon: liste a choisir
-        int selIdx = -1;
-        int listShown = 0;
-        while (state == S_WIFI_SCAN && wifiStatus() != ASSOCSTATUS_ASSOCIATED) {
-            swiWaitForVBlank();
-            gfxPresent();
-            scanKeys();
-            if (!listShown) { screenScan(0); gfxRequestFlip(); listShown = 1; }
-            if (keysDown() & KEY_START) break;
-            if (keysDown() & KEY_TOUCH) {
-                touchPosition t;
-                touchRead(&t);
-                if (inRect(t.px, t.py, 160, 166, 90, 20)) {
-                    wifiStartScan();
-                    screenScan(1);
-                    gfxRequestFlip();
-                    listShown = 0;
-                    continue;
-                }
-                unsigned count = 0;
-                WlanBssDesc* list = wifiScanGet(&count);
-                if (list) {
-                    for (unsigned i = 0; i < count && i < 7; i++) {
-                        int y = 20 + (int)i * 20;
-                        if (inRect(t.px, t.py, 4, y, SCR_W - 8, 18)) { selIdx = (int)i; break; }
-                    }
-                }
-                if (selIdx >= 0) {
-                    unsigned count2 = 0;
-                    WlanBssDesc* l2 = wifiScanGet(&count2);
-                    if (l2 && selIdx < (int)count2) {
-                        int len = l2[selIdx].ssid_len;
-                        if (len > 32) len = 32;
-                        memcpy(apName, l2[selIdx].ssid, len);
-                        apName[len] = 0;
-                        passbuf[0] = 0;
-                        gotoState(S_WIFI_PASS);
-                    }
-                }
-            }
-        }
-
-        int passShown = 0;
-        while (state == S_WIFI_PASS) {
-            swiWaitForVBlank();
-            gfxPresent();
-            scanKeys();
-            if (!passShown) { screenPass(); gfxRequestFlip(); passShown = 1; }
-            if (keysDown() & KEY_TOUCH) {
-                touchPosition t;
-                touchRead(&t);
-                int r = handleKeyboard(passbuf, sizeof(passbuf), t);
-                if (r == 1) { screenPass(); gfxRequestFlip(); }
-                else if (r == 2) {
-                    drawSplash(tr(TR_CONN_AP));
-                    gfxRequestFlip();
-                    waitFrames(2);
-                    unsigned count = 0;
-                    WlanBssDesc* list = wifiScanGet(&count);
-                    WlanBssDesc* ap = NULL;
-                    if (list) {
-                        for (unsigned i = 0; i < count; i++) {
-                            int len = list[i].ssid_len;
-                            char ssid[33];
-                            if (len > 32) len = 32;
-                            memcpy(ssid, list[i].ssid, len);
-                            ssid[len] = 0;
-                            if (!strcmp(ssid, apName)) { ap = &list[i]; break; }
-                        }
-                    }
-                    if (ap) {
-                        char err[96];
-                        if (wifiConnect(ap, passbuf, err, sizeof(err)) == 0) {
-                            savedAdd(apName, passbuf);
-                            gotoState(S_HOME);
-                            break;
-                        }
-                        drawSplash(err);
-                        gfxRequestFlip();
-                        waitFrames(120);
-                    } else {
-                        drawSplash(tr(TR_NET_NOTFOUND));
-                        gfxRequestFlip();
-                        waitFrames(90);
-                    }
-                    gotoState(S_WIFI_SCAN);
-                }
-            }
+            int st = wifiStatus();
+            if (st == ASSOCSTATUS_ASSOCIATED) { onWifiConnected(); break; }
+            if (st == ASSOCSTATUS_DISCONNECTED) break;
         }
     }
 
+    // 2) sinon : selection des reseaux autour, dans la boucle principale
     if (wifiStatus() != ASSOCSTATUS_ASSOCIATED && state != S_HOME)
-        gotoState(S_HOME);
-
-    // test reseau reel : on sait tout de suite si le WiFi donne acces a internet
-    if (wifiStatus() == ASSOCSTATUS_ASSOCIATED) {
-        drawSplash(tr(TR_NET_TESTING));
-        gfxRequestFlip();
-        waitFrames(2);
-        char terr[96] = "";
-        char* tbody = NULL;
-        int tblen = 0;
-        int netok = httpGet("http://www.msftconnecttest.com/connecttest.txt",
-                            &tbody, &tblen, 4096, terr, sizeof(terr)) == 0;
-        if (tbody) free(tbody);
-        drawSplash(netok ? tr(TR_NET_OK) : terr);
-        gfxRequestFlip();
-        waitFrames(netok ? 60 : 150);
-    }
+        wifiBackToScan();
 
     while (1) {
         swiWaitForVBlank();
@@ -574,8 +481,16 @@ int main(void) {
             case S_HOME:      screenHome(); break;
             case S_TYPE:      screenType(); break;
             case S_SET:       screenSet(); break;
+            case S_SET_KB:    screenSetKb(); break;
             case S_SEARCHING: screenSearching(NULL); break;
             case S_RESULTS:   screenResults(); break;
+            case S_WIFI_SCAN: {
+                unsigned count = 0;
+                WlanBssDesc* list = wifiScanGet(&count);
+                screenScan(list == NULL);
+                break;
+            }
+            case S_WIFI_PASS: screenPass(); break;
             case S_DETAIL:
                 if (curImgLoaded) screenDetail();
                 else {
@@ -592,14 +507,91 @@ int main(void) {
         }
 
         switch (state) {
+        case S_WIFI_SCAN: {
+            if (wifiStatus() == ASSOCSTATUS_ASSOCIATED) {
+                onWifiConnected();
+                break;
+            }
+            unsigned count = 0;
+            WlanBssDesc* list = wifiScanGet(&count);
+            if (list && !wifiHadList) {
+                wifiHadList = 1;
+                if (!wifiSavedTried) {
+                    wifiSavedTried = 1;
+                    trySavedNetworks();
+                }
+                if (wifiStatus() == ASSOCSTATUS_ASSOCIATED) break;
+                needsRedraw = 1;
+            }
+            if (keys & KEY_TOUCH) {
+                touchPosition t;
+                touchRead(&t);
+                if (inRect(t.px, t.py, 160, 166, 90, 20)) {
+                    wifiHadList = 0;
+                    wifiSavedTried = 0;
+                    wifiStartScan();
+                    needsRedraw = 1;
+                    break;
+                }
+                if (list) {
+                    for (unsigned i = 0; i < count && i < 7; i++) {
+                        int y = 20 + (int)i * 20;
+                        if (inRect(t.px, t.py, 4, y, SCR_W - 8, 18)) {
+                            int len = list[i].ssid_len;
+                            if (len > 32) len = 32;
+                            memcpy(apName, list[i].ssid, len);
+                            apName[len] = 0;
+                            passbuf[0] = 0;
+                            shift = 0;
+                            gotoState(S_WIFI_PASS);
+                            break;
+                        }
+                    }
+                }
+            }
+            if (keys & KEY_START) gotoState(S_HOME);
+            break;
+        }
+
+        case S_WIFI_PASS:
+            if (keys & KEY_TOUCH) {
+                touchPosition t;
+                touchRead(&t);
+                int r = handleKeyboard(passbuf, sizeof(passbuf), t);
+                if (r == 2) {
+                    splashFlash(tr(TR_CONN_AP), 2);
+                    WlanBssDesc* ap = findApByName(apName);
+                    if (ap) {
+                        char err[96];
+                        if (wifiConnect(ap, passbuf, err, sizeof(err)) == 0) {
+                            savedAdd(apName, passbuf);
+                            onWifiConnected();
+                            break;
+                        }
+                        splashFlash(err, 120);
+                    } else {
+                        splashFlash(tr(TR_NET_NOTFOUND), 90);
+                    }
+                    wifiBackToScan();
+                } else if (r) {
+                    needsRedraw = 1;
+                }
+            }
+            if (keys & KEY_B) gotoState(S_WIFI_SCAN);
+            break;
+
         case S_HOME:
             if (keys & KEY_TOUCH) {
                 touchPosition t;
                 touchRead(&t);
-                if (inRect(t.px, t.py, 16, 70, 224, 28)) { shift = 0; gotoState(S_TYPE); }
-                else if (inRect(t.px, t.py, 16, 166, 90, 20)) {
-                    strncpy(cfgbuf, g_gateway, sizeof(cfgbuf) - 1);
-                    cfgbuf[sizeof(cfgbuf) - 1] = 0;
+                if (inRect(t.px, t.py, SCR_W - 50, 4, 46, 18)) {
+                    gfxSetTheme(!gfxTheme());
+                    cfgSave();
+                    needsRedraw = 1;
+                } else if (inRect(t.px, t.py, 16, 70, 224, 28)) {
+                    shift = 0;
+                    gotoState(S_TYPE);
+                } else if (inRect(t.px, t.py, 16, 166, 90, 20)) {
                     shift = 0;
                     gotoState(S_SET);
                 }
@@ -621,13 +613,41 @@ int main(void) {
             if (keys & KEY_TOUCH) {
                 touchPosition t;
                 touchRead(&t);
-                if (inRect(t.px, t.py, 8, 8, SCR_W - 16, 22)) {
+                int idx = -1;
+                for (int i = 0; i < 5; i++)
+                    if (inRect(t.px, t.py, 8, 6 + i * 30, SCR_W - 16, 24)) {
+                        idx = i;
+                        break;
+                    }
+                if (idx == 0) {
                     langSet((langGet() + 1) % LANG_COUNT);
                     kbSetLayoutForLang(langGet());
                     cfgSave();
                     needsRedraw = 1;
-                    break;
+                } else if (idx == 1) {
+                    gfxSetTheme(!gfxTheme());
+                    cfgSave();
+                    needsRedraw = 1;
+                } else if (idx == 2) {
+                    kbSetLayout((kbLayoutGet() + 1) % 3);
+                    cfgSave();
+                    needsRedraw = 1;
+                } else if (idx == 3) {
+                    wifiBackToScan();
+                } else if (idx == 4) {
+                    strncpy(cfgbuf, g_gateway, sizeof(cfgbuf) - 1);
+                    cfgbuf[sizeof(cfgbuf) - 1] = 0;
+                    shift = 0;
+                    gotoState(S_SET_KB);
                 }
+            }
+            if (keys & KEY_B) gotoState(S_HOME);
+            break;
+
+        case S_SET_KB:
+            if (keys & KEY_TOUCH) {
+                touchPosition t;
+                touchRead(&t);
                 int r = handleKeyboard(cfgbuf, sizeof(cfgbuf), t);
                 if (r == 2) {
                     if (cfgbuf[0] &&
@@ -640,13 +660,17 @@ int main(void) {
                     strncpy(g_gateway, cfgbuf, sizeof(g_gateway) - 1);
                     g_gateway[sizeof(g_gateway) - 1] = 0;
                     cfgSave();
-                    gotoState(S_HOME);
+                    gotoState(S_SET);
                 } else if (r) needsRedraw = 1;
             }
-            if (keys & KEY_B) gotoState(S_HOME);
+            if (keys & KEY_B) gotoState(S_SET);
             break;
 
         case S_SEARCHING: {
+            if (wifiStatus() != ASSOCSTATUS_ASSOCIATED) {
+                wifiBackToScan();
+                break;
+            }
             char err[96];
             waitFrames(2);                // affiche l'ecran de recherche
             searchCancel = 0;
@@ -658,6 +682,10 @@ int main(void) {
             if (n > 0) { nres = n; page = 0; gotoState(S_RESULTS); }
             else {
                 snprintf(errMsg, sizeof(errMsg), "%s", err);
+                if (wifiStatus() != ASSOCSTATUS_ASSOCIATED) {
+                    wifiBackToScan();
+                    break;
+                }
                 gfxClear(fbTop, col(C_BGTOP));
                 drawText(fbTop, 8, 8, tr(TR_ERR_SEARCH), col(C_RED));
                 drawWrapped(fbTop, 8, 24, SCR_W - 16, err, col(C_DGRAY));
@@ -737,7 +765,8 @@ int main(void) {
             break;
 
         default:
-            gotoState(S_HOME);
+            if (wifiStatus() == ASSOCSTATUS_ASSOCIATED) gotoState(S_HOME);
+            else wifiBackToScan();
             break;
         }
     }

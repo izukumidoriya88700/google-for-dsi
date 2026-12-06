@@ -98,6 +98,9 @@ void kbDraw(u16* fb, int shift);
 int  kbHit(int tx, int ty, int shift);      // char, 0 none, <0 special
 void kbBackspace(char* buf);
 void kbAppend(char* buf, int max, char c);
+void kbSetLayout(int l);                   // 0 = qwerty, 1 = azerty, 2 = qwertz
+int  kbLayoutGet(void);
+const char* kbLayoutName(void);
 void kbSetLayoutForLang(int lang);         // qwerty / azerty / qwertz
 
 // langues --------------------------------------------------------------------
@@ -112,8 +115,11 @@ enum {
     TR_RESCAN, TR_CANCEL_BTN, TR_KEY_LBL, TR_KB_OK, TR_NET_NOTFOUND,
     TR_SETTINGS, TR_MODE_DIRECT, TR_NET_TESTING, TR_NET_OK, TR_NET_FAIL,
     TR_LANG_LBL, TR_LANG_HINT, TR_T_ALL, TR_T_IMAGES, TR_T_SHOPPING,
-    TR_T_VIDEOS, TR_T_NEWS, TR_COUNT
+    TR_T_VIDEOS, TR_T_NEWS, TR_THEME, TR_LIGHT, TR_DARK, TR_KB_LBL,
+    TR_GATEWAY, TR_CHANGE, TR_B_BACK, TR_COUNT
 };
+void gfxSetTheme(int dark);       // 0 = clair, 1 = sombre
+int  gfxTheme(void);
 void langSet(int lang);
 int  langGet(void);
 const char* langName(int lang);   // "Francais", "English"...

@@ -171,6 +171,21 @@ static const TrEntry strings[TR_COUNT] = {
     { { "Videos", "Videos", "Videos", "Video", "Videos" } },
     // TR_T_NEWS
     { { "Actus", "News", "Noticias", "Notizie", "News" } },
+    // TR_THEME
+    { { "Theme", "Theme", "Tema", "Tema", "Thema" } },
+    // TR_LIGHT
+    { { "Clair", "Light", "Claro", "Chiaro", "Hell" } },
+    // TR_DARK
+    { { "Sombre", "Dark", "Oscuro", "Scuro", "Dunkel" } },
+    // TR_KB_LBL
+    { { "Clavier", "Keyboard", "Teclado", "Tastiera", "Tastatur" } },
+    // TR_GATEWAY
+    { { "Passerelle", "Gateway", "Pasarela", "Gateway", "Gateway" } },
+    // TR_CHANGE
+    { { "changer", "change", "cambiar", "cambia", "wechseln" } },
+    // TR_B_BACK
+    { { "B = retour", "B = back", "B = volver", "B = indietro",
+        "B = zurueck" } },
 };
 
 const char* tr(int id) {

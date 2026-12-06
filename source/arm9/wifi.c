@@ -170,6 +170,10 @@ void cfgLoad(void) {
                 g_gateway[sizeof(g_gateway) - 1] = 0;
             } else if (!strncmp(line, "lang=", 5)) {
                 langSet(atoi(line + 5));
+            } else if (!strncmp(line, "theme=", 6)) {
+                gfxSetTheme(atoi(line + 6));
+            } else if (!strncmp(line, "kbd=", 4)) {
+                kbSetLayout(atoi(line + 4));
             }
         }
         fclose(f);
@@ -182,5 +186,7 @@ void cfgSave(void) {
     if (!f) return;
     fprintf(f, "gateway=%s\n", g_gateway);
     fprintf(f, "lang=%d\n", langGet());
+    fprintf(f, "theme=%d\n", gfxTheme());
+    fprintf(f, "kbd=%d\n", kbLayoutGet());
     fclose(f);
 }
