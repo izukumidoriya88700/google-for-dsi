@@ -120,6 +120,11 @@ Champ vide (defaut) = **recherche directe, aucun serveur**.
   (Reglages systeme -> Internet) fait gagner du temps : l'essai automatique
   au demarrage utilisera directement ce slot, avec la cle stockee par la
   console.
+- Connexion manuelle WPA/WPA2 : la cle tapee est verifiee par un auto-test
+  du SHA1 materiel de la DSi ; si le materiel ne repond pas correctement
+  (certains lancements via nds-bootstrap), l'app bascule automatiquement
+  sur un calcul logiciel de la cle (PBKDF2-HMAC-SHA1). En cas d'echec, le
+  message precise "WPA : derivation de cle impossible".
 
 ## Compilation
 

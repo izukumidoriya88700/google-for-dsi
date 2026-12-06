@@ -93,7 +93,11 @@ int wifiConnect(WlanBssDesc* ap, const char* key, char* err, int errlen) {
                 snprintf(err, errlen, "Cle WPA trop courte (8 car. min)");
                 return -1;
             }
-            wfcDeriveWpaKey(&auth, ap->ssid, ap->ssid_len, key, klen);
+            if (wifiWpaDerivePmk(auth.wpa_psk, ap->ssid, ap->ssid_len,
+                                 key, klen) != 0) {
+                snprintf(err, errlen, "WPA : derivation de cle impossible");
+                return -1;
+            }
         }
     }
 

@@ -181,3 +181,6 @@ int  wifiStatus(void);                  // ASSOCSTATUS_*
 u32  wifiIP(void);
 const char* wifiAuthName(WlanBssDesc* ap);   // "WPA2", "WPA", "WEP", "Ouvert"
 int  wifiIsOpen(WlanBssDesc* ap);            // reseau sans cle
+// derive la PMK WPA (SHA1 materiel DSi si fiable, sinon logiciel)
+int  wifiWpaDerivePmk(u8* pmk, const char* ssid, unsigned ssid_len,
+                      const char* key, unsigned klen);
