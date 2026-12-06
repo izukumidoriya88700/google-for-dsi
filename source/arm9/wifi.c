@@ -156,7 +156,8 @@ wait:
     if (ap->auth_type >= WlanBssAuthType_WPA_PSK_TKIP && !isDSiMode())
         snprintf(err, errlen, "WPA : mode DSi requis");
     else
-        snprintf(err, errlen, "Connexion impossible (etat %d)", lastSt);
+        snprintf(err, errlen, "Connexion impossible (etat %d, raison %u)",
+                 lastSt, wfcGetLastDiscReason());
     return -1;
 }
 

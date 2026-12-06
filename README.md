@@ -105,10 +105,14 @@ Champ vide (defaut) = **recherche directe, aucun serveur**.
 ### Depannage WiFi
 
 - **WPA/WPA2 ne fonctionne qu'en mode DSi** (limite materielle de la DS) :
-  lancez le `.nds` depuis la carte SD de la DSi (TWiLightMenu / Unlaunch) ou
-  via un forwarder DSi. Depuis un linker en mode DS, seuls les reseaux
-  ouvert/WEP sont possibles ; l'app affiche alors l'avertissement rouge
-  "WPA2 : mode DSi requis".
+  lancez le `.nds` depuis la carte SD de la DSi. **Attention avec
+  TWiLightMenu++** : par defaut, nds-bootstrap lance le homebrew en **mode
+  DS**, ou le WPA est impossible. Sur l'app dans TWiLightMenu++, appuyez sur
+  **Y** (reglages par-jeu) et passez **DS/DSi Mode** sur **DSi mode**, puis
+  relancez l'app. L'app affiche "WiFi WPA detecte - TWLMenu++ : Y puis mode
+  DSi" au demarrage quand c'est le cas (et l'avertissement rouge "WPA2 :
+  mode DSi requis" sur l'ecran de saisie de cle). Depuis un linker en mode
+  DS, seuls les reseaux ouvert/WEP sont possibles.
 - Hotspot de telephone : securite **WPA2 uniquement** (pas de WPA3 ni
   WPA2/WPA3 mixte), bande **2,4 GHz**, canal 1 a 11, et hotspot laisse
   actif sur l'ecran des parametres.
